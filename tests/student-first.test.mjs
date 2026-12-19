@@ -399,6 +399,34 @@ test('staff create a student without enrollment or academic columns, then enroll
 	assert.deepEqual(f.sqlite.pragma('foreign_key_check'), []);
 });
 
+test('corrected student IDs reserve generated numbers without rewinding the monthly sequence', async (t) => {
+	const f = fixture(t);
+	const created = await f.createStudent(personal);
+	const prefix = created.studentId.slice(0, -6);
+	const reservedId = prefix + '000042';
+	await f.updateStudent({
+		...personal,
+		userId: created.userId,
+		studentId: reservedId,
+		original: { ...personal, studentId: created.studentId }
+	});
+	assert.equal(
+		f.sqlite.prepare('SELECT id FROM student WHERE user_id=?').get(created.userId).id,
+		reservedId
+	);
+	const next = await f.createStudent({ ...personal, email: 'next-number@example.com' });
+	assert.equal(next.studentId, prefix + '000043');
+	await f.updateStudent({
+		...personal,
+		userId: created.userId,
+		studentId: prefix + '000002',
+		original: { ...personal, studentId: reservedId }
+	});
+	const after = await f.createStudent({ ...personal, email: 'after-number@example.com' });
+	assert.equal(after.studentId, prefix + '000044');
+	assert.deepEqual(f.sqlite.pragma('foreign_key_check'), []);
+});
+
 test('enrollment requires a teacher and stores the curriculum default or a valid override', async (t) => {
 	const f = fixture(t);
 	f.sqlite.exec(`

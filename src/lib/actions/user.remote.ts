@@ -636,6 +636,7 @@ export const updateStudent = command(updateStudentSchema, (data) => {
 			(tx) => {
 				const current = tx
 					.select({
+						studentId: studentData.studentId,
 						name: user.name,
 						firstName: user.firstName,
 						middleName: user.middleName,
@@ -652,16 +653,45 @@ export const updateStudent = command(updateStudentSchema, (data) => {
 					.get();
 				if (!current) error(404, 'Student not found.');
 				if (
-					Object.keys(current).some((field) => {
-						const key = field as keyof typeof current;
-						return current[key] !== data.original[key];
-					})
+					(data.studentId !== undefined && data.original.studentId !== current.studentId) ||
+					Object.entries(data.original).some(
+						([field, value]) => current[field as keyof typeof current] !== value
+					)
 				)
 					error(409, 'Student information changed. Reload the record before saving again.');
+				const studentId = data.studentId ?? current.studentId;
+				if (studentId !== current.studentId) {
+					if (
+						tx
+							.select({ id: studentData.studentId })
+							.from(studentData)
+							.where(eq(studentData.studentId, studentId))
+							.get()
+					)
+						error(409, 'A student already has this student ID.');
+					// Check both sides of the renamed relationship together at commit.
+					tx.run(sql`PRAGMA defer_foreign_keys = ON`);
+					tx.update(enrollment)
+						.set({ studentId })
+						.where(eq(enrollment.studentId, current.studentId))
+						.run();
+					const generatedId = /^MA-(\d{4})(0[1-9]|1[0-2])-(\d{6})$/.exec(studentId);
+					if (generatedId) {
+						const lastNumber = Number(generatedId[3]);
+						tx.insert(studentSequence)
+							.values({ year: Number(generatedId[1]), month: Number(generatedId[2]), lastNumber })
+							.onConflictDoUpdate({
+								target: [studentSequence.year, studentSequence.month],
+								set: { lastNumber: sql`max(${studentSequence.lastNumber}, ${lastNumber})` }
+							})
+							.run();
+					}
+				}
 				// These fields span auth and academic tables: commit them together.
 				const result = saveAccountInformation(tx, data.userId, current.email, data);
 				tx.update(studentData)
 					.set({
+						studentId,
 						address: data.address,
 						contactNumber: data.contactNumber,
 						birthDate: data.birthDate,

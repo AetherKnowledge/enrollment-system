@@ -27,6 +27,7 @@ export const createStudentSchema = studentInformationSchema.extend({
 
 // Compare exactly what staff opened, without normalizing the original values.
 export const studentInformationSnapshotSchema = z.object({
+	studentId: z.string().optional(),
 	name: z.string(),
 	firstName: z.string(),
 	middleName: z.string(),
@@ -38,10 +39,14 @@ export const studentInformationSnapshotSchema = z.object({
 	sex: z.enum(studentSexValues)
 });
 export type StudentInformationSnapshot = z.infer<typeof studentInformationSnapshotSchema>;
-export type EditableStudentInformation = StudentInformationSnapshot & { userId: string };
+export type EditableStudentInformation = StudentInformationSnapshot & {
+	userId: string;
+	studentId: string;
+};
 
 export const updateStudentSchema = studentInformationSchema.extend({
 	userId: z.string().min(1),
+	studentId: z.string().trim().min(1, 'Student ID is required').max(100).optional(),
 	original: studentInformationSnapshotSchema
 });
 

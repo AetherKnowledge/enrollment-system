@@ -135,7 +135,7 @@ async function fixture(t) {
 	const snapshot = () =>
 		sqlite
 			.prepare(
-				'SELECT user.name,user.first_name AS firstName,user.middle_name AS middleName,user.last_name AS lastName,user.email,student.address,student.contact_number AS contactNumber,student.birth_date AS birthDate,student.sex FROM user INNER JOIN student ON student.user_id=user.id WHERE user.id=?'
+				'SELECT student.id AS studentId,user.name,user.first_name AS firstName,user.middle_name AS middleName,user.last_name AS lastName,user.email,student.address,student.contact_number AS contactNumber,student.birth_date AS birthDate,student.sex FROM user INNER JOIN student ON student.user_id=user.id WHERE user.id=?'
 			)
 			.get(target.id);
 	const input = (changes = {}) => ({
@@ -197,12 +197,12 @@ for (const role of ['admin', 'registrar']) {
 				email: 'ANA@EXAMPLE.COM',
 				role: 'admin',
 				setupComplete: false,
-				banned: true,
-				studentId: 'CHANGED'
+				banned: true
 			})
 		);
 		assert.deepEqual(result, { success: true, userId: f.target.id, emailChanged: false });
 		assert.deepEqual(f.snapshot(), {
+			studentId: 'MA-202610-000001',
 			name: 'Ana Updated',
 			firstName: 'Ana',
 			middleName: '',
@@ -296,7 +296,7 @@ test('denied, stale, duplicate, invalid and failed updates preserve full records
 		lastName: 'Name',
 		address: 'New address'
 	});
-	for (const role of [null, 'student']) {
+	for (const role of [null, 'student', 'teacher']) {
 		f.state.locals = role ? { user: { id: 'registrar', role }, session: {} } : {};
 		assert.throws(() => f.updateStudent(input), status(role ? 403 : 401));
 	}
@@ -312,7 +312,11 @@ test('denied, stale, duplicate, invalid and failed updates preserve full records
 		{ sex: null },
 		{ sex: undefined },
 		{ firstName: '' },
-		{ lastName: undefined }
+		{ lastName: undefined },
+		{ studentId: '' },
+		{ studentId: '   ' },
+		{ studentId: 'X'.repeat(101) },
+		{ studentId: null }
 	])
 		assert.throws(() => f.updateStudent({ ...input, ...changes }), z.ZodError);
 	assert.throws(() => f.updateStudent({ ...input, email: 'staff@example.com' }), status(409));
@@ -343,6 +347,78 @@ test('denied, stale, duplicate, invalid and failed updates preserve full records
 	for (const [index, table] of tables.entries())
 		assert.deepEqual(f.sqlite.prepare(`SELECT * FROM ${table}`).all(), saved[index], table);
 	assert.deepEqual(f.sqlite.pragma('foreign_key_check'), []);
+});
+
+for (const role of ['admin', 'registrar']) {
+	test(`${role} corrects student ID across enrollment history and preserves accounts and grades`, async (t) => {
+		const f = await fixture(t);
+		f.state.locals = { user: { id: role, role }, session: {} };
+		const headers = await f.signIn();
+		f.sqlite.exec(
+			"INSERT INTO enrollment(id,student_id,curriculum_id,section,school_year_start,semester,year_level,status,finalized_grades) VALUES('past','MA-202610-000001','c','B',2025,2,1,'dropped',1)"
+		);
+		const profile = f.sqlite.prepare('SELECT * FROM student').get();
+		const enrollments = f.sqlite.prepare('SELECT * FROM enrollment ORDER BY id').all();
+		const subjects = f.sqlite.prepare('SELECT * FROM enrollment_subject').all();
+		const accounts = f.sqlite.prepare('SELECT * FROM account').all();
+		const sessions = f.sqlite.prepare('SELECT * FROM session').all();
+		const input = f.input({ studentId: ' LEGACY-2024-123 ' });
+		assert.equal(f.updateStudent(input).userId, f.target.id);
+		assert.deepEqual(f.sqlite.prepare('SELECT * FROM student').get(), {
+			...profile,
+			id: 'LEGACY-2024-123'
+		});
+		assert.deepEqual(
+			f.sqlite.prepare('SELECT * FROM enrollment ORDER BY id').all(),
+			enrollments.map((row) => ({ ...row, student_id: 'LEGACY-2024-123' }))
+		);
+		assert.deepEqual(f.sqlite.prepare('SELECT * FROM enrollment_subject').all(), subjects);
+		assert.deepEqual(f.sqlite.prepare('SELECT * FROM account').all(), accounts);
+		assert.deepEqual(f.sqlite.prepare('SELECT * FROM session').all(), sessions);
+		assert.equal((await f.auth.api.getSession({ headers })).user.id, f.target.id);
+		assert.throws(() => f.updateStudent(input), status(409));
+		assert.deepEqual(f.sqlite.pragma('foreign_key_check'), []);
+		assert.equal(f.sqlite.pragma('defer_foreign_keys', { simple: true }), 0);
+	});
+}
+
+test('student ID changes reject duplicates, roll back failures, and preserve older edit payloads', async (t) => {
+	const f = await fixture(t);
+	f.sqlite.exec(
+		"INSERT INTO student(id,user_id,address,contact_number,birth_date,sex) VALUES('EXISTING','orphan','Malolos','09123456789','2000-01-01','male')"
+	);
+	assert.throws(
+		() => f.updateStudent(f.input({ studentId: 'EXISTING' })),
+		(cause) => status(409)(cause) && /already has this student ID/.test(cause.body.message)
+	);
+	const original = f.snapshot();
+	const { studentId, ...olderSnapshot } = original;
+	f.updateStudent({
+		...olderSnapshot,
+		userId: f.target.id,
+		original: olderSnapshot,
+		address: 'Updated address'
+	});
+	assert.equal(f.snapshot().studentId, studentId);
+	assert.equal(f.snapshot().address, 'Updated address');
+	assert.throws(
+		() => f.updateStudent({ ...f.input({ studentId: 'CUSTOM-002' }), original: olderSnapshot }),
+		status(409)
+	);
+	const tables = ['student', 'enrollment', 'enrollment_subject', 'user', 'student_sequence'];
+	const saved = tables.map((table) => f.sqlite.prepare(`SELECT * FROM ${table}`).all());
+	f.sqlite.exec(
+		"CREATE TRIGGER fail_id_change BEFORE UPDATE OF id ON student WHEN NEW.id<>OLD.id BEGIN SELECT RAISE(ABORT,'SECRET update failure'); END"
+	);
+	t.mock.method(console, 'error', () => {});
+	assert.throws(
+		() => f.updateStudent(f.input({ studentId: 'MA-202612-000042', firstName: 'Renamed' })),
+		(cause) => status(500)(cause) && !cause.body.message.includes('SECRET')
+	);
+	for (const [index, table] of tables.entries())
+		assert.deepEqual(f.sqlite.prepare(`SELECT * FROM ${table}`).all(), saved[index], table);
+	assert.deepEqual(f.sqlite.pragma('foreign_key_check'), []);
+	assert.equal(f.sqlite.pragma('defer_foreign_keys', { simple: true }), 0);
 });
 
 test('auth derives names from required parts and denies self-service name changes', async (t) => {

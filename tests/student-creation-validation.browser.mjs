@@ -21,9 +21,9 @@ test(
 					'<html><main id="app"></main><script type="module" src="/main.js"></script></html>',
 				'main.js':
 					"import{mount}from'svelte';import App from './App.svelte';mount(App,{target:document.getElementById('app')});",
-				'App.svelte': `<script>import Dialog from '${source}';let dialog;window.openCreate=()=>dialog.open();window.openEdit=()=>dialog.open({userId:'legacy',name:'Legacy Student',firstName:'Legacy',middleName:'',lastName:'Student',email:'legacy@example.com',birthDate:new Date().toISOString().slice(0,10),sex:'female',address:'Bulacan',contactNumber:'123'});</script><Dialog bind:this={dialog}/>`,
+				'App.svelte': `<script>import Dialog from '${source}';let dialog;window.openCreate=()=>dialog.open();window.openEdit=()=>dialog.open({userId:'legacy',studentId:'LEGACY-001',name:'Legacy Student',firstName:'Legacy',middleName:'',lastName:'Student',email:'legacy@example.com',birthDate:new Date().toISOString().slice(0,10),sex:'female',address:'Bulacan',contactNumber:'123'});</script><Dialog bind:this={dialog}/>`,
 				'actions.js':
-					'export const createStudent=async()=>{};export const updateStudent=async()=>{};',
+					'export const createStudent=async()=>{};export const updateStudent=async(data)=>{window.updatedStudent=data;return {userId:data.userId};};',
 				'navigation.js': 'export const goto=async()=>{};export const refreshAll=async()=>{};',
 				'paths.js': 'export const resolve=route=>route;',
 				'popup.js':
@@ -81,9 +81,20 @@ test(
 				document.querySelector('dialog').close();
 				window.openEdit();
 			});
+			await expect(page.getByLabel('Student ID', { exact: true })).toHaveValue('LEGACY-001');
+			const save = page.getByRole('button', { name: 'Save changes', exact: true });
+			await expect(save).toBeDisabled();
+			await page.getByLabel('Student ID', { exact: true }).fill('LEGACY-002');
+			await expect(save).toBeEnabled();
 			await expect(phone).toHaveValue('123');
 			assert.equal(await phone.evaluate((input) => input.checkValidity()), true);
 			assert.equal(await birth.evaluate((input) => input.checkValidity()), true);
+			await save.click();
+			assert.equal(await page.evaluate(() => window.updatedStudent.studentId), 'LEGACY-002');
+			assert.equal(
+				await page.evaluate(() => window.updatedStudent.original.studentId),
+				'LEGACY-001'
+			);
 			assert.deepEqual(errors, []);
 		} finally {
 			await browser?.close();

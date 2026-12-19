@@ -23,11 +23,13 @@
 		address = $state(''),
 		contactNumber = $state('');
 	let birthDate = $state('');
+	let studentId = $state('');
 	let sex = $state<StudentSex | ''>('');
 	let editingUserId = $state<string | null>(null);
 	let original = $state<StudentInformationSnapshot | null>(null);
 	const dirty = $derived(
 		!original ||
+			studentId.trim() !== original.studentId ||
 			firstName.trim() !== original.firstName.trim() ||
 			middleName.trim() !== original.middleName.trim() ||
 			lastName.trim() !== original.lastName.trim() ||
@@ -42,6 +44,7 @@
 		savedUserId = $state<string | null>(null);
 	let createMessage = $state('');
 	function setPersonalDetails(student?: EditableStudentInformation) {
+		studentId = student?.studentId ?? '';
 		firstName = student?.firstName ?? '';
 		middleName = student?.middleName ?? '';
 		lastName = student?.lastName ?? '';
@@ -56,6 +59,7 @@
 		editingUserId = student?.userId ?? null;
 		original = student
 			? {
+					studentId: student.studentId,
 					name: student.name,
 					firstName: student.firstName,
 					middleName: student.middleName,
@@ -120,6 +124,7 @@
 					return;
 				const result = await updateStudent({
 					userId: editingUserId,
+					studentId,
 					...fields,
 					original: { ...original }
 				});
@@ -250,6 +255,19 @@
 					<p role="status" class="mb-4 text-sm text-success">{createMessage}</p>
 				{/if}
 				<fieldset disabled={busy || !!savedUserId} class="grid min-w-0 gap-4 sm:grid-cols-2">
+					{#if editingUserId}
+						<label class="space-y-2 sm:col-span-2">
+							<span class="text-sm font-semibold">Student ID</span>
+							<input
+								class="input w-full bg-base-200 font-mono"
+								name="studentId"
+								bind:value={studentId}
+								required
+								maxlength="100"
+								autocomplete="off"
+							/>
+						</label>
+					{/if}
 					<div class="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
 						<h3 class="text-sm font-bold">Personal details</h3>
 						<span class="text-xs text-base-content/45">Required unless marked optional</span>

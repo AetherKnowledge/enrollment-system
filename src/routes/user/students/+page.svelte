@@ -38,6 +38,7 @@
 		if (!record || deleting || resending) return;
 		studentDialog?.open({
 			userId: student.id,
+			studentId: record.studentId,
 			name: student.name,
 			firstName: student.firstName,
 			middleName: student.middleName,

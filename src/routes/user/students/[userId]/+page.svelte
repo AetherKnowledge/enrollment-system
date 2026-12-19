@@ -27,6 +27,7 @@
 		if (!data.canEdit || !record || resending || deleting) return;
 		studentDialog?.open({
 			userId: student.id,
+			studentId: record.studentId,
 			name: student.name,
 			firstName: student.firstName,
 			middleName: student.middleName,
