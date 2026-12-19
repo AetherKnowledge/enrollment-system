@@ -26,16 +26,13 @@
 	} from '@lucide/svelte';
 
 	import StudentDialog from './StudentDialog.svelte';
-	import StudentCsvDialog from './StudentCsvDialog.svelte';
 	import type { PageProps } from './$types';
 	let studentDialog = $state<StudentDialog>();
-	let studentCsvDialog = $state<StudentCsvDialog>();
 	let { data }: PageProps = $props();
 
 	const students = $derived(data.users);
 	let resending = $state(false);
 	let deleting = $state(false);
-
 	function editStudent(student: PageProps['data']['users'][number]) {
 		const record = student.studentData;
 		if (!record || deleting || resending) return;
@@ -120,13 +117,9 @@
 			filterOptions={data.filterOptions}
 			filters={data.filters}
 		>
-			<button
-				type="button"
-				class="btn gap-2 btn-outline btn-sm"
-				onclick={() => studentCsvDialog?.open()}
-			>
-				<Upload class="size-4" aria-hidden="true" />Import CSV
-			</button>
+			<a class="btn gap-2 btn-outline btn-sm" href={resolve('/user/students/import')}>
+				<Upload class="size-4" aria-hidden="true" />Import students
+			</a>
 			<button
 				type="button"
 				class="btn gap-2 btn-primary btn-sm"
@@ -281,4 +274,3 @@
 </CatalogPage>
 
 <StudentDialog bind:this={studentDialog} />
-<StudentCsvDialog bind:this={studentCsvDialog} />

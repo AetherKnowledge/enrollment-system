@@ -22,6 +22,11 @@ const routeMeta: Record<string, { pageTitle?: string; pageDescription?: string }
 		pageTitle: 'STUDENTS',
 		pageDescription: 'Create student accounts and manage enrollment records.'
 	},
+	'/user/students/import': {
+		pageTitle: 'Import students',
+		pageDescription:
+			'Create student accounts for later enrollment. Setup invitations are emailed automatically.'
+	},
 	'/user/masterlist': {
 		pageTitle: 'STUDENT MASTERLIST',
 		pageDescription:

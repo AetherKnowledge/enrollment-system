@@ -13,6 +13,7 @@
 	import { filterUserSchema } from '#lib/schema.js';
 	import { getErrorMessage } from '#lib/errors.js';
 	import { refreshAll } from '$app/navigation';
+	import { tick } from 'svelte';
 	import {
 		Ellipsis,
 		Mail,
@@ -72,6 +73,7 @@
 		lastName = $state(''),
 		email = $state('');
 	let saved = $state(false);
+	let createMessage = $state('');
 	const dirty = $derived(
 		!original ||
 			firstName.trim() !== original.firstName.trim() ||
@@ -174,13 +176,19 @@
 		lastName = staff?.lastName ?? '';
 		email = staff?.email ?? '';
 		saved = false;
+		createMessage = '';
 		staffDialog.showModal();
 	}
 
 	async function saveStaff(event: SubmitEvent) {
 		event.preventDefault();
-		if (creating || saved || !dirty) return;
+		if (creating || saved) return;
+		const form = event.currentTarget as HTMLFormElement;
+		const formEmail = new FormData(form).get('email');
+		if (typeof formEmail === 'string') email = formEmail;
+		if (!dirty) return;
 		creating = true;
+		createMessage = '';
 		const fields = { firstName, middleName, lastName, email };
 		let invitationSent = true;
 		const invitationWarning = {
@@ -207,19 +215,17 @@
 			} else {
 				const result = await createStaff(fields);
 				invitationSent = result.invitationSent;
+				firstName = middleName = lastName = email = '';
 			}
 			saved = true;
-			staffDialog.close();
+			if (editingStaffId) staffDialog.close();
 			await refreshAll();
 			if (!invitationSent) {
 				showError(invitationWarning);
 				return;
 			}
-			showSuccess(
-				editingStaffId
-					? `${label} information updated successfully.`
-					: `${label} invitation created successfully`
-			);
+			if (editingStaffId) showSuccess(`${label} information updated successfully.`);
+			else createMessage = `${label} account created successfully.`;
 		} catch (cause) {
 			if (saved && !invitationSent) {
 				showError({
@@ -246,6 +252,11 @@
 			});
 		} finally {
 			creating = false;
+			if (!editingStaffId && saved) {
+				saved = false;
+				await tick();
+				form.querySelector<HTMLInputElement>('input[name="firstName"]')?.focus();
+			}
 		}
 	}
 
@@ -468,11 +479,15 @@
 			</div>
 
 			<div class="portal-dialog-body">
+				{#if createMessage}
+					<p role="status" class="mb-4 text-sm text-success">{createMessage}</p>
+				{/if}
 				<fieldset class="grid gap-4 sm:grid-cols-2" disabled={creating || saved}>
 					<label class="space-y-2">
 						<span class="text-sm font-semibold">First name</span>
 						<input
 							class="input w-full bg-base-200"
+							name="firstName"
 							bind:value={firstName}
 							required
 							maxlength="100"
@@ -486,6 +501,7 @@
 						</span>
 						<input
 							class="input w-full bg-base-200"
+							name="middleName"
 							bind:value={middleName}
 							maxlength="100"
 							autocomplete="additional-name"
@@ -496,6 +512,7 @@
 						<span class="text-sm font-semibold">Last name</span>
 						<input
 							class="input w-full bg-base-200"
+							name="lastName"
 							bind:value={lastName}
 							required
 							maxlength="100"

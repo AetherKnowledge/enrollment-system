@@ -146,6 +146,7 @@
 				</label>
 				<input
 					id="email"
+					name="email"
 					type="email"
 					autocomplete="username"
 					placeholder="Enter your email"
@@ -164,6 +165,7 @@
 				<div class="relative">
 					<input
 						id="password"
+						name="password"
 						type={showPassword ? 'text' : 'password'}
 						autocomplete="current-password"
 						placeholder="Enter your password"

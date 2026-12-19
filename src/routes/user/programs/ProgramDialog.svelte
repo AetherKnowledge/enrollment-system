@@ -22,6 +22,7 @@
 	import type { Program } from '#lib/schema.js';
 	import { refreshAll } from '$app/navigation';
 	import { Hash, Pencil, Plus, X } from '@lucide/svelte';
+	import { tick } from 'svelte';
 
 	let {
 		curricula = [],
@@ -37,6 +38,7 @@
 	let selectedProgram = $state<Program | null>(null);
 	const emptyDraft = () => ({ code: '', name: '', description: '', isActive: true });
 	let draft = $state(emptyDraft());
+	let createMessage = $state('');
 	let activeCurriculumId = $state('');
 	const programCurricula = $derived(
 		curricula.filter((record) => record.programCode === selectedProgram?.code)
@@ -45,6 +47,7 @@
 	export function open(record: Program | null = null) {
 		if (busy) return;
 		selectedProgram = record;
+		createMessage = '';
 		activeCurriculumId = record?.activeCurriculumId ?? '';
 		draft = record
 			? {
@@ -63,6 +66,7 @@
 		event.preventDefault();
 		if (busy) return;
 		busy = true;
+		createMessage = '';
 		let saved = false;
 		try {
 			const selectionChanged =
@@ -87,7 +91,7 @@
 				)
 					return;
 			}
-			showLoading();
+			if (selectedProgram) showLoading();
 			const payload = { ...draft, description: draft.description.trim() || null };
 			let created: Program | undefined;
 			if (selectedProgram) {
@@ -98,10 +102,15 @@
 				});
 			} else created = await createProgram(payload);
 			saved = true;
-			dialog.close();
-			if (created) oncreated?.(created);
+			if (created) {
+				draft = emptyDraft();
+				oncreated?.(created);
+			} else {
+				dialog.close();
+			}
 			await refreshAll();
-			showSuccess(`Program ${selectedProgram ? 'updated' : 'created'} successfully`);
+			if (selectedProgram) showSuccess('Program updated successfully');
+			else createMessage = 'Program created successfully.';
 		} catch (err) {
 			showError(
 				saved
@@ -110,6 +119,10 @@
 			);
 		} finally {
 			busy = false;
+			if (saved && !selectedProgram) {
+				await tick();
+				dialog?.querySelector<HTMLInputElement>('#program-name')?.focus();
+			}
 		}
 	}
 </script>
@@ -153,6 +166,9 @@
 				</button>
 			</div>
 			<fieldset disabled={busy} class="portal-dialog-body min-w-0">
+				{#if createMessage}
+					<p role="status" class="mb-4 text-sm text-success">{createMessage}</p>
+				{/if}
 				<div class="space-y-2">
 					<label for="program-name" class="text-sm font-semibold">Name</label>
 					<input

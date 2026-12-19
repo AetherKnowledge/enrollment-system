@@ -1599,24 +1599,41 @@ test('staff CSV import validates every required field before creating accounts a
 		assert.equal(f.state.creates, 2);
 	}
 });
-test('CSV errors, duplicates, changed existing emails and unauthorized callers never create partial accounts', async (t) => {
+test('CSV imports valid students and returns incorrect fields for repair', async (t) => {
 	const f = fixture(t);
+	const mixed = await f.importStudentCsv({
+		csv: csvRows('valid@example.com', 'repair@example.com').replace(
+			'repair@example.com,2000-01-01',
+			'repair@example.com,2020-01-01'
+		)
+	});
+	assert.deepEqual(
+		mixed.results.map(({ email }) => email),
+		['valid@example.com']
+	);
+	assert.equal(mixed.repairs[0].values.birthDate, '2020-01-01');
+	assert.equal(mixed.repairs[0].issues[0].field, 'birthDate');
+	assert.equal(f.db.select().from(schema.enrollment).all().length, 0);
+	const duplicate = await f.importStudentCsv({
+		csv: csvRows('same@example.com', 'SAME@example.com')
+	});
+	assert.equal(duplicate.results.length, 1);
+	assert.equal(duplicate.repairs[0].issues[0].field, 'email');
+	const beforeInvalid = f.state.creates;
 	for (const csv of [
-		csvRows('ok@example.com', 'bad@example.com').replace('Student1,Test', 'Student1,'),
-		csvRows('same@example.com', 'SAME@example.com'),
 		csvRows('ok@example.com').replace('2000-01-01', '2020-01-01'),
 		csvRows('ok@example.com').replace('09171234567', '0917')
 	]) {
 		const result = await f.importStudentCsv({ csv });
 		assert(result.issues.length);
 		assert.equal(result.results.length, 0);
-		assert.equal(f.state.creates, 0);
+		assert.equal(f.state.creates, beforeInvalid);
 	}
 	const csv = csvRows('one@example.com');
 	await f.previewStudentCsv({ csv });
 	await f.createStudent({ ...personal, email: 'one@example.com' });
 	assert((await f.importStudentCsv({ csv })).issues.length);
-	assert.equal(f.state.creates, 1);
+	assert.equal(f.state.creates, beforeInvalid + 1);
 	for (const role of [Role.STUDENT, null]) {
 		f.state.role = role;
 		await assert.rejects(f.previewStudentCsv({ csv }), status(role ? 403 : 401));

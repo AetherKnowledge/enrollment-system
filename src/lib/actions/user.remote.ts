@@ -1,7 +1,8 @@
 import {
 	STUDENT_CSV_MAX_BYTES,
 	validateStudentCsv,
-	type StudentCsvIssue
+	type StudentCsvIssue,
+	type StudentCsvRow
 } from '#lib/student-csv.js';
 import { Role, roleLabels, type ManagedStaffRole } from '#lib/Roles.js';
 import { formatPersonName, personNameSchema } from '#lib/person-name.js';
@@ -438,29 +439,51 @@ export const createStudent = command(createStudentSchema, async (data) => {
 });
 
 const studentCsvInput = z.object({ csv: z.string().max(STUDENT_CSV_MAX_BYTES) }).strict();
-function studentCsvPreview(csv: string) {
-	const preview = validateStudentCsv(csv);
-	if (!preview.issues.length) {
-		for (const row of preview.rows) {
-			try {
-				rejectExistingEmail(row.student.email);
-			} catch (cause) {
-				if (isHttpError(cause) && cause.status === 409)
-					preview.issues.push({ row: row.row, message: cause.body.message });
-				else throw cause;
-			}
+function checkStudentBatch(preview: { rows: StudentCsvRow[]; issues: StudentCsvIssue[] }) {
+	const emails = new Set<string>();
+	for (const row of preview.rows) {
+		if (emails.has(row.student.email)) {
+			preview.issues.push({
+				row: row.row,
+				field: 'email',
+				message: 'Duplicate email in this batch.'
+			});
+			continue;
+		}
+		emails.add(row.student.email);
+		try {
+			rejectExistingEmail(row.student.email);
+		} catch (cause) {
+			if (isHttpError(cause) && cause.status === 409)
+				preview.issues.push({ row: row.row, field: 'email', message: cause.body.message });
+			else throw cause;
 		}
 	}
 	return preview;
 }
+function checkedStudentCsv(csv: string) {
+	const parsed = validateStudentCsv(csv);
+	const { rows, issues } = checkStudentBatch(parsed);
+	const issuesByRow = new Map<number, StudentCsvIssue[]>();
+	for (const issue of issues) {
+		const rowIssues = issuesByRow.get(issue.row) ?? [];
+		rowIssues.push(issue);
+		issuesByRow.set(issue.row, rowIssues);
+	}
+	return {
+		rows: rows.filter(({ row }) => !issuesByRow.has(row)),
+		issues,
+		repairs: parsed.drafts.flatMap((draft) => {
+			const issues = issuesByRow.get(draft.row);
+			return issues ? [{ ...draft, issues }] : [];
+		})
+	};
+}
 export const previewStudentCsv = command(studentCsvInput, ({ csv }) => {
 	validateUser(getRequestEvent().locals, [Role.ADMIN, Role.REGISTRAR]);
-	return studentCsvPreview(csv);
+	return checkedStudentCsv(csv);
 });
-export const importStudentCsv = command(studentCsvInput, async ({ csv }) => {
-	const { locals, request } = getRequestEvent();
-	validateUser(locals, [Role.ADMIN, Role.REGISTRAR]);
-	const preview = studentCsvPreview(csv);
+async function createStudentBatch(preview: ReturnType<typeof checkStudentBatch>, headers: Headers) {
 	const results: {
 		row: number;
 		email: string;
@@ -472,7 +495,7 @@ export const importStudentCsv = command(studentCsvInput, async ({ csv }) => {
 	if (preview.issues.length) return { issues: preview.issues, results };
 	for (const row of preview.rows) {
 		try {
-			const created = await createStudentAccount(row.student, request.headers);
+			const created = await createStudentAccount(row.student, headers);
 			results.push({
 				row: row.row,
 				email: row.student.email,
@@ -484,17 +507,16 @@ export const importStudentCsv = command(studentCsvInput, async ({ csv }) => {
 					: 'Student created; setup invitation could not be sent. Use Resend setup link.'
 			});
 		} catch (cause) {
+			const known = isHttpError(cause) && cause.status >= 400 && cause.status < 500;
 			results.push({
 				row: row.row,
 				email: row.student.email,
 				status: 'failed',
-				message:
-					isHttpError(cause) && cause.status >= 400 && cause.status < 500
-						? cause.body.message
-						: 'Could not confirm student creation. Refresh the student list before retrying this row.'
+				message: known
+					? cause.body.message
+					: 'Could not confirm student creation. Refresh the student list before retrying this row.'
 			});
-			// Keep completed accounts, but stop further writes after any creation failure.
-			break;
+			if (!known) break;
 		}
 	}
 	const processed = new Set(results.map((result) => result.row));
@@ -505,9 +527,17 @@ export const importStudentCsv = command(studentCsvInput, async ({ csv }) => {
 				email: row.student.email,
 				status: 'failed',
 				message:
-					'Not attempted because an earlier row failed. Resolve that failure before importing this row.'
+					'Not attempted because an earlier row failed. Resolve that failure before retrying this row.'
 			});
 	return { issues: [] as StudentCsvIssue[], results };
+}
+
+export const importStudentCsv = command(studentCsvInput, async ({ csv }) => {
+	const { locals, request } = getRequestEvent();
+	validateUser(locals, [Role.ADMIN, Role.REGISTRAR]);
+	const { rows, issues, repairs } = checkedStudentCsv(csv);
+	const { results } = await createStudentBatch({ rows, issues: [] }, request.headers);
+	return { issues, repairs, results };
 });
 
 // Both staff editors use the same account and email-change safeguards.

@@ -14,6 +14,7 @@
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { ArrowRight, Clock3, GraduationCap, Mail, Pencil, UserPlus, X } from '@lucide/svelte';
+	import { tick } from 'svelte';
 	let dialog: HTMLDialogElement;
 	let firstName = $state(''),
 		middleName = $state(''),
@@ -39,6 +40,17 @@
 	let enrollNow = $state(true),
 		busy = $state(false),
 		savedUserId = $state<string | null>(null);
+	let createMessage = $state('');
+	function setPersonalDetails(student?: EditableStudentInformation) {
+		firstName = student?.firstName ?? '';
+		middleName = student?.middleName ?? '';
+		lastName = student?.lastName ?? '';
+		email = student?.email ?? '';
+		address = student?.address ?? '';
+		contactNumber = student?.contactNumber ?? '';
+		birthDate = student?.birthDate ?? '';
+		sex = student?.sex ?? '';
+	}
 	export function open(student?: EditableStudentInformation) {
 		if (busy) return;
 		editingUserId = student?.userId ?? null;
@@ -55,22 +67,20 @@
 					sex: student.sex
 				}
 			: null;
-		firstName = student?.firstName ?? '';
-		middleName = student?.middleName ?? '';
-		lastName = student?.lastName ?? '';
-		email = student?.email ?? '';
-		address = student?.address ?? '';
-		contactNumber = student?.contactNumber ?? '';
-		birthDate = student?.birthDate ?? '';
-		sex = student?.sex ?? '';
+		setPersonalDetails(student);
+		createMessage = '';
 		enrollNow = true;
 		savedUserId = null;
 		dialog.showModal();
 	}
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
-		if (busy || savedUserId || !dirty || !birthDate || !sex) return;
-		busy = true;
+		if (busy || savedUserId) return;
+		// Submit the email shown in the input even when browser autofill skips the input event.
+		const form = event.currentTarget as HTMLFormElement;
+		const formEmail = new FormData(form).get('email');
+		if (typeof formEmail === 'string') email = formEmail;
+		if (!dirty || !birthDate || !sex) return;
 		const fields = {
 			firstName,
 			middleName,
@@ -81,6 +91,9 @@
 			birthDate,
 			sex
 		};
+		busy = true;
+		createMessage = '';
+		const createForLater = !editingUserId && !enrollNow;
 		let invitationSent = true;
 		const invitationWarning = {
 			tone: 'warning' as const,
@@ -119,21 +132,37 @@
 			const result = await createStudent(fields);
 			savedUserId = result.userId;
 			invitationSent = result.invitationSent;
+			if (createForLater) {
+				setPersonalDetails();
+				await refreshAll();
+				if (invitationSent) createMessage = 'Student created successfully.';
+				else showError(invitationWarning);
+				return;
+			}
 			// Navigation can destroy this component and clear its dialog binding.
 			dialog.close();
-			await goto(
-				enrollNow
-					? resolve('/user/students/[userId]/enroll', { userId: result.userId })
-					: resolve('/user/students/[userId]', { userId: result.userId }),
-				{ refreshAll: true }
-			);
-			if (invitationSent)
-				showSuccess(
-					enrollNow ? 'Student created. Continue with enrollment.' : 'Student created successfully.'
-				);
+			await goto(resolve('/user/students/[userId]/enroll', { userId: result.userId }), {
+				refreshAll: true
+			});
+			if (invitationSent) showSuccess('Student created. Continue with enrollment.');
 			else showError(invitationWarning);
 		} catch (cause) {
 			// Keep the saved-record link available if navigation leaves this page mounted.
+			if (savedUserId && createForLater) {
+				showError(
+					invitationSent
+						? {
+								title: 'Student created',
+								message: 'The student list could not refresh. Reload it to see the account.'
+							}
+						: {
+								...invitationWarning,
+								hintText:
+									'Reload the student list, then use Resend setup link from the saved student record.'
+							}
+				);
+				return;
+			}
 			if (savedUserId && !editingUserId && dialog?.isConnected) dialog.showModal();
 			if (savedUserId && !editingUserId && !invitationSent) {
 				showError({
@@ -164,6 +193,11 @@
 			});
 		} finally {
 			busy = false;
+			if (createForLater && savedUserId) {
+				savedUserId = null;
+				await tick();
+				form.querySelector<HTMLInputElement>('input[name="firstName"]')?.focus();
+			}
 		}
 	}
 </script>
@@ -212,6 +246,9 @@
 		</header>
 		<form onsubmit={save} class="portal-dialog-form" aria-busy={busy}>
 			<div class="portal-dialog-body">
+				{#if createMessage}
+					<p role="status" class="mb-4 text-sm text-success">{createMessage}</p>
+				{/if}
 				<fieldset disabled={busy || !!savedUserId} class="grid min-w-0 gap-4 sm:grid-cols-2">
 					<div class="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
 						<h3 class="text-sm font-bold">Personal details</h3>
@@ -221,6 +258,7 @@
 						<span class="text-sm font-semibold">First name</span>
 						<input
 							class="input w-full bg-base-200"
+							name="firstName"
 							bind:value={firstName}
 							required
 							maxlength="100"
@@ -283,6 +321,7 @@
 						<input
 							class="input w-full bg-base-200"
 							type="email"
+							name="email"
 							bind:value={email}
 							required
 							autocomplete="email"

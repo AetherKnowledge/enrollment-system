@@ -96,8 +96,6 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 			`export async function createAdmin(){throw Error('Unexpected admin creation');}export async function updateAdmin(){throw Error('Unexpected admin edit');}export async function deleteAdmin(){throw Error('Unexpected admin deletion');}export async function setAdminDisabled(){throw Error('Unexpected admin access change');}`;
 		files['actions.js'] +=
 			'export const createTeacher=createAdmin,updateTeacher=updateAdmin,deleteTeacher=deleteAdmin,setTeacherDisabled=setAdminDisabled;';
-		files['actions.js'] +=
-			'export async function previewStudentCsv(){throw Error("Unexpected CSV preview");}export async function importStudentCsv(){throw Error("Unexpected CSV import");}';
 		for (const [name, contents] of Object.entries(files))
 			writeFileSync(path.join(root, name), contents);
 		server = await createServer({
@@ -560,15 +558,21 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 		await createForm.getByLabel('Last name', { exact: true }).fill('Student');
 		await createForm.getByLabel('Birth date', { exact: true }).fill('2000-01-01');
 		await createForm.getByRole('combobox').selectOption('female');
-		await createForm.getByLabel('Email', { exact: true }).fill('new@example.com');
 		await createForm.getByLabel('Contact number', { exact: true }).fill('09171234567');
 		await createForm.getByLabel('Address', { exact: true }).fill('Bulacan');
+		const email = createForm.getByLabel('Email', { exact: true });
+		await expect(email).toHaveAttribute('name', 'email');
+		await expect(email).toHaveAttribute('autocomplete', 'email');
+		await email.evaluate((input) => {
+			input.value = 'new@example.com';
+		});
 		await expect(createForm.getByRole('combobox')).toHaveCount(1);
 		await expect(createForm.getByText('Birth certificate', { exact: true })).toHaveCount(0);
 		await createForm.getByRole('button', { name: 'Create & enroll', exact: true }).click();
 		await expect
 			.poll(() => page.evaluate(() => window.navigation.at(-1)))
 			.toBe('/portal/user/students/u/enroll');
+		assert.equal(await page.evaluate(() => window.createdStudents[0].email), 'new@example.com');
 		await page.getByRole('button', { name: 'Create student', exact: true }).click();
 		createForm = page.getByRole('dialog', { name: 'Create student', exact: true });
 		await createForm.getByLabel('First name', { exact: true }).fill('Later');
@@ -579,11 +583,20 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 		await createForm.getByLabel('Contact number', { exact: true }).fill('09171234567');
 		await createForm.getByLabel('Address', { exact: true }).fill('Bulacan');
 		await createForm.getByRole('radio', { name: /^Enroll later/ }).check();
+		const navigationCount = await page.evaluate(() => window.navigation.length);
 		await createForm.getByRole('button', { name: 'Create student', exact: true }).click();
-		await expect
-			.poll(() => page.evaluate(() => window.navigation.at(-1)))
-			.toBe('/portal/user/students/u');
+		await expect(createForm.getByRole('status')).toHaveText('Student created successfully.');
+		await expect(createForm.getByLabel('First name', { exact: true })).toHaveValue('');
+		await expect(createForm.getByLabel('Email', { exact: true })).toHaveValue('');
+		await expect(createForm.getByLabel('Birth date', { exact: true })).toHaveValue('');
+		await expect(createForm.getByRole('radio', { name: /^Enroll later/ })).toBeChecked();
+		assert.equal(await page.evaluate(() => window.navigation.length), navigationCount);
 		assert.equal(await page.evaluate(() => window.createdStudents.length), 2);
+		await createForm.getByRole('button', { name: 'Cancel', exact: true }).click();
+		await expect(page.getByRole('link', { name: 'Import students', exact: true })).toHaveAttribute(
+			'href',
+			'/portal/user/students/import'
+		);
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser?.close();

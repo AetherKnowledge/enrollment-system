@@ -39,11 +39,13 @@
 	async function saveChanges(event: SubmitEvent) {
 		event.preventDefault();
 		if (busy) return;
+		const senderEmail = new FormData(event.currentTarget as HTMLFormElement).get('senderEmail');
 		busy = true;
 		const payload = {
 			emailApiType: settings.emailApiType,
 			senderName: settings.senderName.trim(),
-			senderEmail: settings.senderEmail.trim(),
+			senderEmail:
+				typeof senderEmail === 'string' ? senderEmail.trim() : settings.senderEmail.trim(),
 			...(settings.emailApiType === EmailApiType.SMTP
 				? {
 						smtpHost: settings.smtpHost.trim(),
@@ -142,6 +144,7 @@
 								id="sender-email"
 								name="senderEmail"
 								type="email"
+								autocomplete="off"
 								class="input w-full border-base-300 bg-base-200"
 								bind:value={settings.senderEmail}
 								placeholder="enrollment@example.com"

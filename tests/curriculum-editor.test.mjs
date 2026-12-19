@@ -169,7 +169,8 @@ test('curriculum pages save complete drafts, retain row IDs, and keep registrars
 		await programDialog.getByLabel('Name', { exact: true }).fill('New Program');
 		await programDialog.getByLabel('Code', { exact: true }).fill('NEW');
 		await programDialog.getByRole('button', { name: 'Create Program' }).click();
-		await expect(programDialog).toBeHidden();
+		await expect(programDialog.getByRole('status')).toHaveText('Program created successfully.');
+		await programDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 		await expect(page.getByRole('button', { name: 'Program', exact: true })).toContainText('NEW');
 		await page.getByRole('button', { name: 'Program', exact: true }).click();
 		await expect(page.getByRole('button', { name: /^NEW / })).toHaveCount(1);
@@ -199,7 +200,9 @@ test('curriculum pages save complete drafts, retain row IDs, and keep registrars
 			window.failRefresh = true;
 		});
 		await subjectDialog.getByRole('button', { name: 'Create Subject' }).click();
-		await expect(subjectDialog).toBeHidden();
+		await expect(subjectDialog.getByLabel('Name', { exact: true })).toHaveValue('');
+		await expect.poll(() => page.evaluate(() => window.messages.at(-1))).toContain('Subject saved');
+		await subjectDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 		await expect(page.getByRole('button', { name: 'Subject 1', exact: true })).toContainText(
 			'NEW101'
 		);
@@ -242,10 +245,11 @@ test('curriculum pages save complete drafts, retain row IDs, and keep registrars
 				}
 			]
 		});
-		assert.equal(
-			await page.evaluate(() => window.navigation.at(-1).url),
+		await expect(page.getByRole('link', { name: 'View curriculum', exact: true })).toHaveAttribute(
+			'href',
 			'/portal/user/curriculum/created'
 		);
+		await expect(page.getByLabel('Curriculum name')).toHaveValue('');
 
 		await page.evaluate(() => window.show('edit'));
 		await expect(page.getByLabel('Curriculum name')).toHaveValue('2026 Curriculum');
@@ -301,7 +305,7 @@ test('curriculum pages save complete drafts, retain row IDs, and keep registrars
 		await page.getByRole('button', { name: 'Delete', exact: true }).click();
 		await expect.poll(() => page.evaluate(() => window.deletions.length)).toBe(1);
 		assert.equal(await page.evaluate(() => window.deletions[0]), 'c');
-		assert.equal(await page.evaluate(() => window.refreshes), 3);
+		assert.equal(await page.evaluate(() => window.refreshes), 4);
 		await page.evaluate(() => window.show('empty'));
 		await expect(page.getByRole('button', { name: 'Save curriculum', exact: true })).toBeDisabled();
 		await expect(page.getByRole('link', { name: 'Open programs' })).toBeVisible();
@@ -320,7 +324,10 @@ test('curriculum pages save complete drafts, retain row IDs, and keep registrars
 			await dialog.getByLabel('Name', { exact: true }).fill(`Catalog ${label}`);
 			await dialog.getByLabel('Code', { exact: true }).fill('CATALOG');
 			await dialog.getByRole('button', { name: `Create ${label}` }).click();
-			await expect(dialog).toBeHidden();
+			await expect(dialog.getByRole('status')).toHaveText(`${label} created successfully.`);
+			await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('');
+			await expect(dialog.getByLabel('Code', { exact: true })).toHaveValue('');
+			await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 			await page.getByRole('button', { name: `Actions for ${originalName}` }).click();
 			await page.getByRole('button', { name: 'Edit', exact: true }).click();
 			await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue(originalName);
@@ -366,7 +373,8 @@ test('curriculum pages save complete drafts, retain row IDs, and keep registrars
 		await programDialog.getByLabel('Name', { exact: true }).fill('Fresh Program');
 		await programDialog.getByLabel('Code', { exact: true }).fill('FRESH');
 		await programDialog.getByRole('button', { name: 'Create Program' }).click();
-		await expect(programDialog).toBeHidden();
+		await expect(programDialog.getByRole('status')).toHaveText('Program created successfully.');
+		await programDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 		await expect(page.getByText('Select a program to continue.')).toHaveCount(0);
 		await page.getByRole('button', { name: 'Add subject', exact: true }).click();
 		await page.getByRole('button', { name: 'Save curriculum', exact: true }).click();
@@ -381,7 +389,8 @@ test('curriculum pages save complete drafts, retain row IDs, and keep registrars
 		await subjectDialog.getByLabel('Name', { exact: true }).fill('Fresh Subject');
 		await subjectDialog.getByLabel('Code', { exact: true }).fill('FRESH101');
 		await subjectDialog.getByRole('button', { name: 'Create Subject' }).click();
-		await expect(subjectDialog).toBeHidden();
+		await expect(subjectDialog.getByRole('status')).toHaveText('Subject created successfully.');
+		await subjectDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 		await expect(page.getByText('Select a subject to continue.')).toHaveCount(0);
 		await page.getByRole('button', { name: 'Save curriculum', exact: true }).click();
 		await expect.poll(() => page.evaluate(() => window.creations.length)).toBe(2);

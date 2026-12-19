@@ -18,7 +18,10 @@ export const STUDENT_CSV_TEMPLATE =
 	STUDENT_CSV_COLUMNS.map(([header]) => header).join(',') +
 	'\r\nAna,Maria,Santos,ana.santos@example.com,2000-01-01,female,0917 123 4567,"Malolos, Bulacan"\r\n';
 export type StudentCsvRow = { row: number; student: z.infer<typeof createStudentSchema> };
-export type StudentCsvIssue = { row: number; message: string };
+export type StudentCsvField = (typeof STUDENT_CSV_COLUMNS)[number][1];
+export type StudentCsvIssue = { row: number; message: string; field?: StudentCsvField };
+export type StudentCsvDraft = { row: number; values: Record<StudentCsvField, string> };
+export type StudentCsvRepair = StudentCsvDraft & { issues: StudentCsvIssue[] };
 
 // RFC-style comma-separated records, including quoted commas, newlines and escaped quotes.
 function records(text: string): string[][] {
@@ -74,20 +77,23 @@ function records(text: string): string[][] {
 export function validateStudentCsv(text: string): {
 	rows: StudentCsvRow[];
 	issues: StudentCsvIssue[];
+	drafts: StudentCsvDraft[];
 } {
 	const rows: StudentCsvRow[] = [],
-		issues: StudentCsvIssue[] = [];
+		issues: StudentCsvIssue[] = [],
+		drafts: StudentCsvDraft[] = [];
 	if (new TextEncoder().encode(text).length > STUDENT_CSV_MAX_BYTES)
-		return { rows, issues: [{ row: 1, message: 'CSV must be 256 KB or smaller.' }] };
+		return { rows, drafts, issues: [{ row: 1, message: 'CSV must be 256 KB or smaller.' }] };
 	let parsed: string[][];
 	try {
 		parsed = records(text.replace(/^\uFEFF/, ''));
 	} catch (cause) {
-		return { rows, issues: [{ row: 1, message: (cause as Error).message }] };
+		return { rows, drafts, issues: [{ row: 1, message: (cause as Error).message }] };
 	}
 	if (!parsed.length)
 		return {
 			rows,
+			drafts,
 			issues: [{ row: 1, message: 'Choose a CSV containing a header and student rows.' }]
 		};
 	const normalized = (value: string) => value.trim().replace(/[ _-]/g, '').toLowerCase();
@@ -109,12 +115,16 @@ export function validateStudentCsv(text: string): {
 				message: `Unknown column: ${parsed[0][index] || '(blank)'}. Use the CSV template.`
 			});
 	}
-	if (issues.length) return { rows, issues };
+	if (issues.length) return { rows, issues, drafts };
 	const emails = new Map<string, number>();
 	for (let index = 1; index < parsed.length; index++) {
 		const values = parsed[index],
 			row = index + 1;
 		if (values.every((value) => !value.trim())) continue;
+		const data = Object.fromEntries(
+			columns.map((column) => [column.field, values[column.index]?.trim() ?? ''])
+		) as StudentCsvDraft['values'];
+		drafts.push({ row, values: data });
 		if (values.length !== headers.length) {
 			issues.push({
 				row,
@@ -122,17 +132,19 @@ export function validateStudentCsv(text: string): {
 			});
 			continue;
 		}
-		const data = Object.fromEntries(
-			columns.map((column) => [column.field, column.index < 0 ? '' : values[column.index].trim()])
-		);
 		const result = createStudentSchema.safeParse(data);
 		if (!result.success) {
 			for (const issue of result.error.issues)
-				issues.push({ row, message: `${issue.path.join('.')}: ${issue.message}` });
+				issues.push({ row, field: issue.path[0] as StudentCsvField, message: issue.message });
 			continue;
 		}
 		const previous = emails.get(result.data.email);
-		if (previous) issues.push({ row, message: `Duplicate email; also used in row ${previous}.` });
+		if (previous)
+			issues.push({
+				row,
+				field: 'email',
+				message: `Duplicate email; also used in row ${previous}.`
+			});
 		else {
 			emails.set(result.data.email, row);
 			rows.push({ row, student: result.data });
@@ -140,5 +152,5 @@ export function validateStudentCsv(text: string): {
 	}
 	if (!rows.length && !issues.length)
 		issues.push({ row: 2, message: 'Add at least one student row below the header.' });
-	return { rows, issues };
+	return { rows, issues, drafts };
 }

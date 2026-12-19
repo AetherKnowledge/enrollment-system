@@ -32,7 +32,7 @@ for (const [managedRole, label] of [
 					"export const page=$state({url:new URL('/user/registrars',window.location.origin)});",
 				'actions.js': `import {HandledHttpError} from '@sveltejs/kit/internal';export async function revokeAccountSessions(){throw Error('Unexpected session revocation');}export async function deleteStudent(){throw Error('Unexpected deletion');}export async function deleteRegistrar(data){window.deletedRegistrar=data.userId;}export async function setRegistrarDisabled(){throw Error('Unexpected access change');}
 				window.existingRole='student';
-				export async function createRegistrar(){if(window.failure==='native')throw new Error('SECRET smtp credentials');if(window.failure==='server')throw new HandledHttpError({status:500,message:'SECRET database credentials'});throw new HandledHttpError({status:409,message:'A '+window.existingRole+' account already exists with this email.'});}
+				export async function createRegistrar(data){window.submittedEmail=data.email;if(window.allowCreate)return {invitationSent:true};if(window.failure==='native')throw new Error('SECRET smtp credentials');if(window.failure==='server')throw new HandledHttpError({status:500,message:'SECRET database credentials'});throw new HandledHttpError({status:409,message:'A '+window.existingRole+' account already exists with this email.'});}
 				export async function resendMagicLink(){} export async function updateRegistrar(){} export const createAdmin=createRegistrar,updateAdmin=updateRegistrar,deleteAdmin=deleteRegistrar,setAdminDisabled=setRegistrarDisabled;
 				export const createTeacher=createRegistrar,updateTeacher=updateRegistrar,deleteTeacher=deleteRegistrar,setTeacherDisabled=setRegistrarDisabled;`,
 				'Harness.svelte': `<script>
@@ -84,11 +84,14 @@ for (const [managedRole, label] of [
 			const form = page.getByRole('dialog', { name: `New ${noun}`, exact: true });
 			await form.getByLabel('First name', { exact: true }).fill('New');
 			await form.getByLabel('Last name', { exact: true }).fill(label);
-			await form.getByLabel('Email', { exact: true }).fill('taken@example.com');
+			await form.getByLabel('Email', { exact: true }).evaluate((input) => {
+				input.value = 'taken@example.com';
+			});
 			for (const role of ['student', 'registrar', 'teacher']) {
 				await page.evaluate((role) => (window.existingRole = role), role);
 				await form.getByRole('button', { name: `Create ${noun}`, exact: true }).click();
 				const popup = page.getByRole('dialog', { name: `Unable to create ${noun}`, exact: true });
+				assert.equal(await page.evaluate(() => window.submittedEmail), 'taken@example.com');
 				await expect(
 					popup.getByText(`A ${role} account already exists with this email.`, { exact: true })
 				).toBeVisible();
@@ -113,6 +116,11 @@ for (const [managedRole, label] of [
 				await popup.getByRole('button', { name: 'Close', exact: true }).click();
 				await expect(form).toHaveJSProperty('open', true);
 			}
+			await page.evaluate(() => (window.allowCreate = true));
+			await form.getByRole('button', { name: `Create ${noun}`, exact: true }).click();
+			await expect(form.getByRole('status')).toHaveText(`${label} account created successfully.`);
+			await expect(form.getByLabel('First name', { exact: true })).toHaveValue('');
+			await expect(form.getByLabel('Email', { exact: true })).toHaveValue('');
 			await form.getByRole('button', { name: 'Cancel', exact: true }).click();
 			await expect(
 				page.getByRole('button', { name: 'Delete account', exact: true })

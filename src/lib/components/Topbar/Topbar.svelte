@@ -84,7 +84,7 @@
 					{/if}
 					{#if detail}
 						<ChevronRight class="size-3 shrink-0" aria-hidden="true" />
-						<span class="truncate">Details</span>
+						<span class="truncate">{pageTitle ?? 'Details'}</span>
 					{/if}
 				</nav>
 				<h1 class="truncate text-sm font-bold tracking-tight sm:text-lg">{title}</h1>

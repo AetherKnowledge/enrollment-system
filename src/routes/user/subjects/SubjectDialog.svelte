@@ -6,6 +6,7 @@
 	import type { Subject } from '#lib/schema.js';
 	import { refreshAll } from '$app/navigation';
 	import { Hash, Pencil, Plus, X } from '@lucide/svelte';
+	import { tick } from 'svelte';
 
 	let {
 		busy = $bindable(false),
@@ -24,9 +25,11 @@
 		isActive: true
 	});
 	let draft = $state(emptyDraft());
+	let createMessage = $state('');
 	export function open(record: Subject | null = null) {
 		if (busy) return;
 		selectedSubject = record;
+		createMessage = '';
 		draft = record
 			? {
 					code: record.code,
@@ -44,18 +47,24 @@
 		event.preventDefault();
 		if (busy) return;
 		busy = true;
+		createMessage = '';
 		let saved = false;
 		try {
-			showLoading();
+			if (selectedSubject) showLoading();
 			const payload = { ...draft, description: draft.description.trim() || null };
 			let created: Subject | undefined;
 			if (selectedSubject) await updateSubject({ ...payload, id: selectedSubject.id });
 			else created = await createSubject(payload);
 			saved = true;
-			dialog.close();
-			if (created) oncreated?.(created);
+			if (created) {
+				draft = emptyDraft();
+				oncreated?.(created);
+			} else {
+				dialog.close();
+			}
 			await refreshAll();
-			showSuccess(`Subject ${selectedSubject ? 'updated' : 'created'} successfully`);
+			if (selectedSubject) showSuccess('Subject updated successfully');
+			else createMessage = 'Subject created successfully.';
 		} catch (err) {
 			showError(
 				saved
@@ -64,6 +73,10 @@
 			);
 		} finally {
 			busy = false;
+			if (saved && !selectedSubject) {
+				await tick();
+				dialog?.querySelector<HTMLInputElement>('#subject-name')?.focus();
+			}
 		}
 	}
 </script>
@@ -107,6 +120,9 @@
 				</button>
 			</div>
 			<div class="portal-dialog-body">
+				{#if createMessage}
+					<p role="status" class="mb-4 text-sm text-success">{createMessage}</p>
+				{/if}
 				<fieldset disabled={busy} class="min-w-0 space-y-5">
 					<div class="space-y-2">
 						<label for="subject-name" class="text-sm font-semibold">Name</label>

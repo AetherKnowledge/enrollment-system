@@ -1,0 +1,17 @@
+﻿first_name,middle_name,last_name,email,birth_date,sex,contact_number,address
+Ana,Maria,Santos,sample.import.001@example.com,2001-04-12,female,09171234567,"Malolos, Bulacan"
+Carlo,,Reyes,sample.import.002@example.com,2000-09-25,male,0918 234 5678,"Calumpit, Bulacan"
+Bea,Isabel,Cruz,sample.import.003@example.com,2002-01-18,female,0919-345-6789,"Paombong, Bulacan"
+Diego,Antonio,Garcia,sample.import.004@example.com,1999-11-03,male,09204567890,"Hagonoy, Bulacan"
+Elena,,Lopez,invalid-email,2001-05-14,female,09215678901,"Malolos, Bulacan"
+Felix,,Torres,sample.import.006@example.com,2020-06-20,male,09226789012,"Calumpit, Bulacan"
+Grace,,Ramos,sample.import.007@example.com,2000-07-07,female,0917123,"Paombong, Bulacan"
+Hugo,,Mendoza,sample.import.008@example.com,2001-08-08,unknown,09248901234,"Hagonoy, Bulacan"
+,Marie,Flores,sample.import.009@example.com,2002-09-09,female,09259012345,"Malolos, Bulacan"
+Ivan,,,sample.import.010@example.com,2000-10-10,male,09260123456,"Calumpit, Bulacan"
+Julia,,Castro,sample.import.011@example.com,2001-11-11,female,09271234567,
+Kevin,,Navarro,sample.import.012@example.com,2000-02-30,male,09282345678,"Paombong, Bulacan"
+Lara,,Aquino,sample.import.013@example.com,2099-01-01,female,09293456789,"Hagonoy, Bulacan"
+Marco,,Diaz,,2000-03-15,male,09304567890,"Malolos, Bulacan"
+Ana,Maria,Santos,sample.import.001@example.com,2001-04-12,female,09171234567,"Malolos, Bulacan"
+Nina,,Villanueva,also-invalid,,,abc,

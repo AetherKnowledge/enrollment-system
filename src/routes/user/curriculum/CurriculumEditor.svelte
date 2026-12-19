@@ -9,7 +9,7 @@
 	import SearchableSelect from '#lib/components/Dropdown/SearchableSelect.svelte';
 	import { showError, showSuccess, showYesNo } from '#lib/components/Popup/Popup.svelte.js';
 	import type { Curriculum, curriculumSubject, Program, Subject } from '#lib/schema.js';
-	import { beforeNavigate, goto } from '$app/navigation';
+	import { beforeNavigate, goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { BookOpen, GraduationCap, Layers, Plus, Save, Trash2, X } from '@lucide/svelte';
 	import { tick, untrack } from 'svelte';
@@ -88,6 +88,7 @@
 	);
 	let busy = $state(false);
 	let saved = $state(false);
+	let createdCurriculumId = $state<string | null>(null);
 	let error = $state('');
 	let catalogBusy = $state(false);
 	let programDialog: ProgramDialog;
@@ -242,12 +243,25 @@
 				? await updateCurriculum({ ...details, id: curriculum.id })
 				: await createCurriculum(details);
 			saved = true;
+			if (!curriculum) {
+				createdCurriculumId = result.id;
+				name = '';
+				programCode = '';
+				yearLevels = 4;
+				semesters = 2;
+				rows = [];
+				subjectLayout = 'all';
+				selectedYear = 1;
+				selectedSemester = 1;
+				await refreshAll();
+				return;
+			}
 
 			// since subject id was generated, we need to refresh the page to get the correct subject id
 			await goto(resolve('/user/curriculum/[curriculumId]', { curriculumId: result.id }), {
 				refreshAll: true
 			});
-			showSuccess(`Curriculum ${curriculum ? 'updated' : 'created'} successfully`);
+			showSuccess('Curriculum updated successfully');
 		} catch (cause) {
 			error = saved
 				? 'Curriculum saved. Return to the curriculum list to view it.'
@@ -255,6 +269,11 @@
 			showError(error);
 		} finally {
 			busy = false;
+			if (saved && !curriculum) {
+				saved = false;
+				await tick();
+				form.querySelector<HTMLInputElement>('#curriculum-name')?.focus();
+			}
 		}
 	}
 </script>
@@ -263,6 +282,20 @@
 	<title>{curriculum ? 'Edit' : 'New'} Curriculum | BPC Enrollment System</title>
 </svelte:head>
 <form class="w-full space-y-6" onsubmit={save}>
+	{#if createdCurriculumId}
+		<p
+			role="status"
+			class="portal-panel flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
+		>
+			<span>Curriculum created successfully.</span>
+			<a
+				class="link"
+				href={resolve('/user/curriculum/[curriculumId]', { curriculumId: createdCurriculumId })}
+			>
+				View curriculum
+			</a>
+		</p>
+	{/if}
 	<div
 		class="sticky top-24 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-base-300 bg-base-100/95 p-4 shadow-sm backdrop-blur-xl"
 	>

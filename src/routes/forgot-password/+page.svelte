@@ -6,12 +6,11 @@
 	import { showError, showLoading, showSuccess } from '#lib/components/Popup/Popup.svelte.js';
 	import { ArrowLeft, Mail } from '@lucide/svelte';
 
-	let email = $state('');
-
 	async function handleSubmit(event: SubmitEvent) {
 		event.preventDefault();
 		const form = event.currentTarget as HTMLFormElement;
-		if (!form.checkValidity()) {
+		const email = new FormData(form).get('email');
+		if (typeof email !== 'string' || !form.checkValidity()) {
 			showError('Enter a valid email address.');
 			return;
 		}
@@ -20,7 +19,7 @@
 
 		try {
 			const { error } = await authClient.requestPasswordReset({
-				email,
+				email: email.trim(),
 				redirectTo: '/reset-password'
 			});
 			if (error) {
@@ -56,7 +55,6 @@
 					id="recovery-email"
 					name="email"
 					type="email"
-					bind:value={email}
 					autocomplete="email"
 					placeholder="you@example.com"
 					required
