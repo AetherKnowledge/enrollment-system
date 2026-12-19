@@ -46,6 +46,7 @@ const items: SidebarItem[] = [
 		children: [
 			{ label: 'Admins', href: resolve('/user/admins'), icon: UserShield },
 			{ label: 'Registrars', href: resolve('/user/registrars'), icon: UserShield },
+			{ label: 'Teachers', href: resolve('/user/teachers'), icon: Users },
 			{ label: 'Students', href: resolve('/user/students'), icon: Users }
 		]
 	},

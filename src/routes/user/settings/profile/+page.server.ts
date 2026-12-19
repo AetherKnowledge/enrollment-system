@@ -7,7 +7,7 @@ import { eq } from 'drizzle-orm';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
-	validateUser(locals, [Role.ADMIN, Role.REGISTRAR, Role.STUDENT]);
+	validateUser(locals, Object.values(Role));
 	const account = await db.query.user.findFirst({
 		where: eq(user.id, locals.user.id),
 		columns: {

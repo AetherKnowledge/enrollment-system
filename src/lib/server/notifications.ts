@@ -1,4 +1,4 @@
-import { Role } from '#lib/Roles.js';
+import { canReadOwnNotifications, Role } from '#lib/Roles.js';
 import type { NotificationEventType } from '#lib/email.js';
 import { notification, user } from '#lib/schema.js';
 import type { db, Transaction } from './db/index';
@@ -20,6 +20,7 @@ function visibility(viewer: Viewer) {
 		case Role.REGISTRAR:
 			return eq(notification.actorId, viewer.id);
 		case Role.STUDENT:
+		case Role.TEACHER:
 			return eq(notification.recipientId, viewer.id);
 		default:
 			error(403, 'Forbidden');
@@ -43,14 +44,13 @@ export function recordNotification(
 export function getNotificationCounts(database: Database, viewer: Viewer) {
 	const scope = visibility(viewer);
 	const total = database.select({ value: count() }).from(notification).where(scope).get()!.value;
-	const unread =
-		viewer.role === Role.STUDENT
-			? database
-					.select({ value: count() })
-					.from(notification)
-					.where(and(scope, isNull(notification.readAt)))
-					.get()!.value
-			: 0;
+	const unread = canReadOwnNotifications(viewer.role)
+		? database
+				.select({ value: count() })
+				.from(notification)
+				.where(and(scope, isNull(notification.readAt)))
+				.get()!.value
+		: 0;
 	return { total, unread };
 }
 
@@ -70,7 +70,9 @@ export function getNotifications(
 	const where = and(
 		visibility(viewer),
 		options.type ? eq(notification.type, options.type) : undefined,
-		options.unreadOnly && viewer.role === Role.STUDENT ? isNull(notification.readAt) : undefined,
+		options.unreadOnly && canReadOwnNotifications(viewer.role)
+			? isNull(notification.readAt)
+			: undefined,
 		search
 			? or(
 					like(notification.title, `%${search}%`),
@@ -110,7 +112,9 @@ export function getNotifications(
 		.offset((page - 1) * pageSize)
 		.all();
 	return {
-		items: viewer.role === Role.STUDENT ? items : items.map((item) => ({ ...item, readAt: null })),
+		items: canReadOwnNotifications(viewer.role)
+			? items
+			: items.map((item) => ({ ...item, readAt: null })),
 		total,
 		page,
 		pages,
@@ -121,7 +125,8 @@ export function getNotifications(
 export type NotificationItem = ReturnType<typeof getNotifications>['items'][number];
 
 export function markNotificationsRead(database: Database, viewer: Viewer, id?: string) {
-	if (viewer.role !== Role.STUDENT) error(403, 'Only recipients can mark notifications as read.');
+	if (!canReadOwnNotifications(viewer.role))
+		error(403, 'Only recipients can mark notifications as read.');
 	const where = and(
 		eq(notification.recipientId, viewer.id),
 		id ? eq(notification.id, id) : undefined

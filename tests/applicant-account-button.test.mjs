@@ -81,7 +81,7 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 			{:else if mode==='grade-past-admin'}<EnrollmentDetails data={{audit:[],canCorrect:false,canVoid:false,canReopen:false,student:{id:'u',name:student.name,email:student.email,studentId:student.studentData.studentId,setupComplete:true},enrollment:historical,isCurrent:false,gradeLockReason:null,canEdit:true,canEditFinalized:false,canFinalize:true}} />
 			{:else if mode==='grade-past'}<EnrollmentDetails data={{audit:[],canCorrect:false,canVoid:false,canReopen:false,student:{id:'u',name:student.name,email:student.email,studentId:student.studentData.studentId,setupComplete:true},enrollment:historical,isCurrent:false,gradeLockReason:null,canEdit:false,canEditFinalized:false,canFinalize:false}} />
 			{:else if mode==='empty-student'}<Student data={{student:{...student,applicant:null,studentData:null}}} />
-			{:else if mode==='registrars'}<Registrars data={{users:[],total:0,search:'',status:'all',filters:{}}} />
+			{:else if mode==='registrars'}<Registrars data={{managedRole:'registrar',users:[],total:0,search:'',status:'all',filters:{}}} />
 			{:else if mode==='list'}<Students data={{users:[student],total:1,search:'',status:'all',filters:{}}} />
 			{:else}<p>Unused view</p>{/if}
 		{/key}`
@@ -90,6 +90,8 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 	try {
 		files['actions.js'] +=
 			`export async function createAdmin(){throw Error('Unexpected admin creation');}export async function updateAdmin(){throw Error('Unexpected admin edit');}export async function deleteAdmin(){throw Error('Unexpected admin deletion');}export async function setAdminDisabled(){throw Error('Unexpected admin access change');}`;
+		files['actions.js'] +=
+			'export const createTeacher=createAdmin,updateTeacher=updateAdmin,deleteTeacher=deleteAdmin,setTeacherDisabled=setAdminDisabled;';
 		files['actions.js'] +=
 			'export async function previewStudentCsv(){throw Error("Unexpected CSV preview");}export async function importStudentCsv(){throw Error("Unexpected CSV import");}';
 		for (const [name, contents] of Object.entries(files))

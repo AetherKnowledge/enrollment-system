@@ -192,7 +192,7 @@ test('sample prerequisites exist in earlier terms for every curriculum and rerun
 	assert.deepEqual(db.select().from(schema.curriculumPrerequisite).all(), []);
 });
 
-test('seed CLI creates the configured admin and skips all changes once seeded', () => {
+test('seed CLI creates the admin and can add a teacher on rerun without changing existing data', () => {
 	const directory = mkdtempSync(path.join(tmpdir(), 'enrollment-seed-test-'));
 	const filename = path.join(directory, 'seed.sqlite');
 	let sqlite;
@@ -207,38 +207,57 @@ test('seed CLI creates the configured admin and skips all changes once seeded', 
 			ORIGIN: 'http://localhost:5173',
 			BETTER_AUTH_SECRET: 'seed-test-secret-for-local-testing-only',
 			INITIAL_ADMIN_EMAIL: ' Seed.Admin@example.com ',
-			INITIAL_ADMIN_PASSWORD: 'SeedTestPassword123'
+			INITIAL_ADMIN_PASSWORD: 'SeedTestPassword123',
+			INITIAL_TEACHER_EMAIL: '',
+			INITIAL_TEACHER_PASSWORD: ''
 		};
-		for (let run = 0; run < 2; run++) {
-			const output = execFileSync(
+		const runSeed = () =>
+			execFileSync(
 				process.execPath,
 				[require.resolve('tsx/cli'), path.resolve('src/lib/server/db/seed.ts')],
 				{ env, encoding: 'utf8', timeout: 30000 }
 			);
-			if (run === 0) {
-				assert.match(output, /No enrollments created/);
-				sqlite = new Database(filename);
-				assert.equal(
-					sqlite.prepare('SELECT seeded FROM system_settings WHERE id = 1').get().seeded,
-					1
-				);
-				sqlite.exec(
-					"DELETE FROM student; DELETE FROM user WHERE id LIKE 'seed-student-user-%'; UPDATE user SET name = 'Edited admin', role = 'student', setup_complete = 0;"
-				);
-				sqlite.close();
-				sqlite = undefined;
-			} else {
-				assert.match(output, /Database already seeded; skipping/);
-				assert.doesNotMatch(output, /Added|Seeding complete/);
-			}
-		}
+		assert.match(runSeed(), /No enrollments created/);
+		sqlite = new Database(filename);
+		assert.equal(sqlite.prepare('SELECT seeded FROM system_settings WHERE id = 1').get().seeded, 1);
+		assert.equal(sqlite.prepare('SELECT count(*) AS count FROM user').get().count, 1);
+		sqlite.exec("UPDATE user SET name = 'Edited admin', role = 'student', setup_complete = 0;");
+		sqlite.close();
+		sqlite = undefined;
+
+		env.INITIAL_TEACHER_EMAIL = ' Seed.Teacher@example.com ';
+		env.INITIAL_TEACHER_PASSWORD = 'TeacherTestPassword123';
+		const backfill = runSeed();
+		assert.match(backfill, /Created teacher user successfully/);
+		assert.match(backfill, /Database already seeded; skipping/);
+		assert.doesNotMatch(backfill, /Added|Seeding complete/);
+		assert.doesNotMatch(runSeed(), /Created teacher user successfully/);
+
 		sqlite = new Database(filename, { readonly: true });
-		const users = sqlite.prepare('SELECT email, name, role, setup_complete FROM user').all();
+		const users = sqlite
+			.prepare('SELECT email, name, role, setup_complete FROM user ORDER BY email')
+			.all();
 		assert.deepEqual(users, [
-			{ email: 'seed.admin@example.com', name: 'Edited admin', role: 'student', setup_complete: 0 }
+			{ email: 'seed.admin@example.com', name: 'Edited admin', role: 'student', setup_complete: 0 },
+			{
+				email: 'seed.teacher@example.com',
+				name: 'Seed Teacher',
+				role: 'teacher',
+				setup_complete: 1
+			}
 		]);
 		assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM student').get().count, 0);
-		assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM account').get().count, 1);
+		assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM account').get().count, 2);
+		assert.ok(
+			sqlite
+				.prepare(
+					`
+			SELECT account.password FROM account JOIN user ON user.id = account.user_id
+			WHERE user.role = 'teacher' AND account.provider_id = 'credential'
+		`
+				)
+				.get().password
+		);
 		assert.equal(
 			sqlite.prepare("SELECT count(*) AS count FROM sqlite_master WHERE name='applicant'").get()
 				.count,

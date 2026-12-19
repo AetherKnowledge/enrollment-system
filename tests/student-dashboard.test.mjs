@@ -18,7 +18,8 @@ function loadModule(filename, dependencies = {}, sourceOverride) {
 	new Function('require', 'exports', outputText)((id) => dependencies[id] ?? require(id), exports);
 	return exports;
 }
-const { Role } = loadModule('src/lib/Roles.ts');
+const roles = loadModule('src/lib/Roles.ts');
+const { Role } = roles;
 const schema = loadModule('src/lib/schema.ts', {
 	'#lib/Roles.js': { Role },
 	'./email': loadModule('src/lib/email.ts')
@@ -85,7 +86,7 @@ function fixture(t, finalized = true) {
 			'@sveltejs/kit': { error }
 		}),
 		'#lib/enrollment-grades.js': loadModule('src/lib/enrollment-grades.ts'),
-		'#lib/Roles.js': { Role },
+		'#lib/Roles.js': roles,
 		'#lib/schema.js': schema,
 		'#lib/server/db/index.js': { db },
 		'#lib/server/auth.js': { validateUser },
@@ -109,6 +110,10 @@ function fixture(t, finalized = true) {
 	);
 	dependencies['#lib/server/notifications.js'] = loadModule(
 		'src/lib/server/notifications.ts',
+		dependencies
+	);
+	dependencies['#lib/server/clearance-settings.js'] = loadModule(
+		'src/lib/server/clearance-settings.ts',
 		dependencies
 	);
 	const { load } = loadModule('src/routes/user/dashboard/+page.server.ts', dependencies);
@@ -461,6 +466,16 @@ test('staff activity groups six Manila calendar months, including dropped events
 	assert.ok(data.trend.every((entry) => entry.total === 0));
 	assert.deepEqual(data.queues.setup, []);
 	assert.deepEqual(data.recentEnrollments, []);
+});
+
+test('teacher dashboard loads without student or staff data', async (t) => {
+	const f = fixture(t);
+	assert.deepEqual(await f.load('u', Role.TEACHER), {
+		teacherName: 'Maria Cruz',
+		studentDashboard: null,
+		staffDashboard: null
+	});
+	await assert.rejects(f.students('', Role.TEACHER), { status: 403 });
 });
 
 for (const role of [null, 'unknown']) {

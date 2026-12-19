@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { roleLabels } from '#lib/Roles.js';
 	import { formatBirthDate, formatStudentSex } from '#lib/student-demographics.js';
 	import {
 		CalendarDays,
@@ -24,13 +25,7 @@
 			.join('')
 			.toUpperCase() || 'U'
 	);
-	const roleLabel = $derived(
-		profile.role === 'admin'
-			? 'Administrator'
-			: profile.role === 'registrar'
-				? 'Registrar'
-				: 'Student'
-	);
+	const roleLabel = $derived(roleLabels[profile.role]);
 	const formatter = new Intl.DateTimeFormat('en-PH', {
 		timeZone: 'Asia/Manila',
 		dateStyle: 'medium'

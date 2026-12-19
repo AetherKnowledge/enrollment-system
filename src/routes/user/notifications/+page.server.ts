@@ -1,4 +1,4 @@
-import { Role } from '#lib/Roles.js';
+import { canReadOwnNotifications, Role } from '#lib/Roles.js';
 import { notificationEventTypes } from '#lib/email.js';
 import { validateUser } from '#lib/server/auth.js';
 import { db } from '#lib/server/db/index.js';
@@ -8,15 +8,15 @@ import { z } from 'zod';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, url }) => {
-	validateUser(locals, [Role.ADMIN, Role.REGISTRAR, Role.STUDENT]);
+	validateUser(locals, Object.values(Role));
 	const search = url.searchParams.get('q')?.trim() ?? '';
 	const parsedType = z
 		.enum(notificationEventTypes)
 		.optional()
 		.safeParse(url.searchParams.get('type') || undefined);
 	if (!parsedType.success) error(400, 'Choose a valid notification type.');
-	const status =
-		locals.user.role === Role.STUDENT ? (url.searchParams.get('status') ?? 'all') : 'all';
+	const canRead = canReadOwnNotifications(locals.user.role);
+	const status = canRead ? (url.searchParams.get('status') ?? 'all') : 'all';
 	if (status !== 'all' && status !== 'unread') error(400, 'Choose a valid notification status.');
 	const requestedPage = Number(url.searchParams.get('page'));
 	return {
@@ -30,6 +30,7 @@ export const load: PageServerLoad = ({ locals, url }) => {
 		search,
 		type: parsedType.data ?? '',
 		status,
+		canRead,
 		role: locals.user.role
 	};
 };

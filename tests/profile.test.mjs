@@ -110,7 +110,7 @@ test('profile returns only the signed-in account and public profile fields', asy
 	assert.equal(JSON.stringify(profile).includes('other@example.com'), false);
 });
 
-for (const role of [Role.ADMIN, Role.REGISTRAR, Role.STUDENT]) {
+for (const role of Object.values(Role)) {
 	test(`${role} can view their own profile without student or applicant records`, async (t) => {
 		const f = fixture(t);
 		f.sqlite.prepare("UPDATE user SET role = ? WHERE id = 'other'").run(role);

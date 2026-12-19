@@ -8,12 +8,12 @@ import { betterAuth } from 'better-auth/minimal';
 import { admin } from 'better-auth/plugins/admin';
 import { twoFactor } from 'better-auth/plugins/two-factor';
 import { sveltekitCookies } from 'better-auth/svelte-kit';
-import { ac, adminRole, registrarRole, studentRole } from '../auth-permissions';
+import { ac, adminRole, registrarRole, studentRole, teacherRole } from '../auth-permissions';
+import { nameFields, nameHooks } from './auth-names';
+import { accountSetupEmailDelivery } from './email/account-setup';
 import { sendEmail } from './email/index';
 import { createFirstLoginEmail, createResetPasswordEmail } from './email/templates';
 import { recordNotification } from './notifications';
-import { nameFields, nameHooks } from './auth-names';
-import { accountSetupEmailDelivery } from './email/account-setup';
 
 const RESET_PASSWORD_EXPIRY_SECONDS = 24 * 60 * 60;
 
@@ -57,7 +57,8 @@ export const auth = betterAuth({
 			roles: {
 				[Role.ADMIN]: adminRole,
 				[Role.REGISTRAR]: registrarRole,
-				[Role.STUDENT]: studentRole
+				[Role.STUDENT]: studentRole,
+				[Role.TEACHER]: teacherRole
 			}
 		}),
 		twoFactor({ issuer: 'BPC Enrollment Portal' }),

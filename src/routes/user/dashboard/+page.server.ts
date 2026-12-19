@@ -9,7 +9,10 @@ import { db } from '#lib/server/db/index.js';
 import { getNotificationCounts, getNotifications } from '#lib/server/notifications.js';
 
 export const load: PageServerLoad = async ({ locals }) => {
-	validateUser(locals, [Role.ADMIN, Role.REGISTRAR, Role.STUDENT]);
+	validateUser(locals, [Role.ADMIN, Role.REGISTRAR, Role.STUDENT, Role.TEACHER]);
+	if (locals.user.role === Role.TEACHER) {
+		return { teacherName: locals.user.name, studentDashboard: null, staffDashboard: null };
+	}
 	if (locals.user.role === Role.ADMIN || locals.user.role === Role.REGISTRAR) {
 		return {
 			studentDashboard: null,

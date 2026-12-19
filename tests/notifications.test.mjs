@@ -30,6 +30,7 @@ const viewer = (id, role) => ({ id, role });
 const admin = viewer('a', 'admin');
 const registrar = viewer('r1', 'registrar');
 const student = viewer('s1', 'student');
+const teacher = viewer('t1', 'teacher');
 function fixture(t, lastMigration) {
 	const sqlite = new Database(':memory:');
 	t.after(() => sqlite.close());
@@ -120,6 +121,32 @@ test('notification visibility, filters and read commands enforce actor/recipient
 	assert.equal(notifications.getNotificationCounts(f.db, registrar).unread, 0);
 	assert.equal(notifications.getNotificationCounts(f.db, student).unread, 0);
 	assert.equal(notifications.getNotificationCounts(f.db, admin).unread, 0);
+	f.db
+		.insert(schema.user)
+		.values({
+			...teacher,
+			name: 'Test Teacher',
+			firstName: 'Test',
+			lastName: 'Teacher',
+			email: 'teacher@example.com'
+		})
+		.run();
+	const teacherId = notifications.recordNotification(f.db, {
+		recipientId: teacher.id,
+		actorId: admin.id,
+		type: 'account_setup',
+		title: 'Teacher invitation',
+		message: 'Set up your account.'
+	}).id;
+	locals = { user: teacher, session: {} };
+	assert.deepEqual(
+		list(teacher).items.map((item) => item.id),
+		[teacherId]
+	);
+	assert.equal(notifications.getNotificationCounts(f.db, teacher).unread, 1);
+	assert.throws(() => readNotifications({ id: f.other }), { status: 404 });
+	await readNotifications({ id: teacherId });
+	assert.equal(notifications.getNotificationCounts(f.db, teacher).unread, 0);
 	locals = { user: registrar, session: {} };
 	assert.throws(
 		() => readNotifications({}),

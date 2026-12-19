@@ -34,7 +34,8 @@ const studentCsv = loadModule('src/lib/student-csv.ts', {
 	})
 });
 
-const { Role } = loadModule('src/lib/Roles.ts');
+const roles = loadModule('src/lib/Roles.ts');
+const { Role } = roles;
 const deliveryModule = loadModule('src/lib/server/email/account-setup.ts');
 const errorHelpers = loadModule('src/lib/errors.ts', { '@sveltejs/kit': { isHttpError } });
 const schema = loadModule('src/lib/schema.ts', {
@@ -138,7 +139,7 @@ function fixture(
 		'#lib/subject-prerequisites.js': loadModule('src/lib/subject-prerequisites.ts', {
 			'#lib/enrollment-grades.js': loadModule('src/lib/enrollment-grades.ts')
 		}),
-		'#lib/Roles.js': { Role },
+		'#lib/Roles.js': roles,
 		'#lib/schema.js': schema,
 		'#lib/errors.js': errorHelpers,
 		'#lib/server/auth.js': { auth, validateUser },

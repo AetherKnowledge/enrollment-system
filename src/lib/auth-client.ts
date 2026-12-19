@@ -1,7 +1,7 @@
 import { adminClient, twoFactorClient } from 'better-auth/client/plugins';
 import { createAuthClient } from 'better-auth/svelte';
 import { Role } from './Roles';
-import { ac, adminRole, registrarRole, studentRole } from './auth-permissions';
+import { ac, adminRole, registrarRole, studentRole, teacherRole } from './auth-permissions';
 
 export const authClient = createAuthClient({
 	plugins: [
@@ -12,7 +12,8 @@ export const authClient = createAuthClient({
 			roles: {
 				[Role.ADMIN]: adminRole,
 				[Role.REGISTRAR]: registrarRole,
-				[Role.STUDENT]: studentRole
+				[Role.STUDENT]: studentRole,
+				[Role.TEACHER]: teacherRole
 			}
 		})
 	]

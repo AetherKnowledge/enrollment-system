@@ -9,7 +9,7 @@ export const readNotifications = command(
 	z.object({ id: z.string().min(1).optional() }),
 	({ id }) => {
 		const { locals } = getRequestEvent();
-		validateUser(locals, [Role.STUDENT]);
+		validateUser(locals, [Role.STUDENT, Role.TEACHER]);
 		markNotificationsRead(db, locals.user, id);
 		return { success: true };
 	}

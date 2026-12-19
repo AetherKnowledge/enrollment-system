@@ -13,10 +13,12 @@ export const adminRole = ac.newRole({
 
 export const registrarRole = ac.newRole({
 	user: ['create', 'list', 'get'],
-	session: ['list', 'revoke', 'delete']
+	session: ['list']
 });
 
 export const studentRole = ac.newRole({
 	user: [],
 	session: []
 });
+
+export const teacherRole = studentRole;

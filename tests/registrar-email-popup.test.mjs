@@ -11,9 +11,11 @@ const sourcePath = (file) => path.resolve(file).replaceAll('\\', '/');
 
 for (const [managedRole, label] of [
 	['registrar', 'Registrar'],
-	['admin', 'Administrator']
+	['admin', 'Administrator'],
+	['teacher', 'Teacher']
 ]) {
 	const noun = label.toLowerCase();
+	const route = `${managedRole}s`;
 	test(`${noun} errors stay safe, self actions are blocked, and deletion requires confirmation`, async () => {
 		const root = mkdtempSync(path.resolve('.tmp-registrar-email-'));
 		let server, browser;
@@ -31,9 +33,10 @@ for (const [managedRole, label] of [
 				'actions.js': `import {HandledHttpError} from '@sveltejs/kit/internal';export async function revokeAccountSessions(){throw Error('Unexpected session revocation');}export async function deleteStudent(){throw Error('Unexpected deletion');}export async function deleteRegistrar(data){window.deletedRegistrar=data.userId;}export async function setRegistrarDisabled(){throw Error('Unexpected access change');}
 				window.existingRole='student';
 				export async function createRegistrar(){if(window.failure==='native')throw new Error('SECRET smtp credentials');if(window.failure==='server')throw new HandledHttpError({status:500,message:'SECRET database credentials'});throw new HandledHttpError({status:409,message:'A '+window.existingRole+' account already exists with this email.'});}
-				export async function resendMagicLink(){} export async function updateRegistrar(){} export const createAdmin=createRegistrar,updateAdmin=updateRegistrar,deleteAdmin=deleteRegistrar,setAdminDisabled=setRegistrarDisabled;`,
+				export async function resendMagicLink(){} export async function updateRegistrar(){} export const createAdmin=createRegistrar,updateAdmin=updateRegistrar,deleteAdmin=deleteRegistrar,setAdminDisabled=setRegistrarDisabled;
+				export const createTeacher=createRegistrar,updateTeacher=updateRegistrar,deleteTeacher=deleteRegistrar,setTeacherDisabled=setRegistrarDisabled;`,
 				'Harness.svelte': `<script>
-				import Registrars from '${sourcePath(`src/routes/user/${managedRole === 'admin' ? 'admins' : 'registrars'}/+page.svelte`)}';
+				import Registrars from '${sourcePath(`src/routes/user/${route}/+page.svelte`)}';
 				import PopupHost from '${sourcePath('src/lib/components/Popup/PopupHost.svelte')}';
 			</script><Registrars data={{managedRole:'${managedRole}',currentUserId:'self',users:[{id:'self',name:'Current ${label}',firstName:'Current',middleName:'',lastName:'${label}',email:'self@example.com',setupComplete:true,banned:false},{id:'r',name:'Test ${label}',firstName:'Test',middleName:'',lastName:'${label}',email:'r@example.com',setupComplete:true,banned:false}],total:2,search:'',status:'all',filters:{}}}/><PopupHost/>`
 			};
@@ -82,7 +85,7 @@ for (const [managedRole, label] of [
 			await form.getByLabel('First name', { exact: true }).fill('New');
 			await form.getByLabel('Last name', { exact: true }).fill(label);
 			await form.getByLabel('Email', { exact: true }).fill('taken@example.com');
-			for (const role of ['student', 'registrar']) {
+			for (const role of ['student', 'registrar', 'teacher']) {
 				await page.evaluate((role) => (window.existingRole = role), role);
 				await form.getByRole('button', { name: `Create ${noun}`, exact: true }).click();
 				const popup = page.getByRole('dialog', { name: `Unable to create ${noun}`, exact: true });
@@ -92,7 +95,7 @@ for (const [managedRole, label] of [
 				await expect(
 					popup.getByText(`Failed to create ${noun}. Please try again.`, { exact: true })
 				).toHaveCount(0);
-				if (role === 'student') {
+				if (role === 'student' && managedRole !== 'teacher') {
 					mkdirSync(path.resolve('.tmp'), { recursive: true });
 					await page.screenshot({ path: path.resolve(`.tmp/${managedRole}-email-conflict.png`) });
 				}

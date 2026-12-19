@@ -3,7 +3,7 @@ import {
 	validateStudentCsv,
 	type StudentCsvIssue
 } from '#lib/student-csv.js';
-import { Role } from '#lib/Roles.js';
+import { Role, roleLabels, type ManagedStaffRole } from '#lib/Roles.js';
 import { formatPersonName, personNameSchema } from '#lib/person-name.js';
 import {
 	canDeleteStudentAccount,
@@ -85,10 +85,8 @@ export const deleteStudent = command(z.object({ userId: z.string().min(1) }), ({
 	}
 });
 
-type StaffRole = Role.ADMIN | Role.REGISTRAR;
-
-function deleteStaffAccount(userId: string, role: StaffRole) {
-	const label = role === Role.ADMIN ? 'Administrator' : 'Registrar';
+function deleteStaffAccount(userId: string, role: ManagedStaffRole) {
+	const label = roleLabels[role];
 	const { locals } = getRequestEvent();
 	validateUser(locals, [Role.ADMIN]);
 	if (role === Role.ADMIN && userId === locals.user.id)
@@ -127,9 +125,12 @@ export const deleteRegistrar = command(z.object({ userId: z.string().min(1) }), 
 export const deleteAdmin = command(z.object({ userId: z.string().min(1) }), ({ userId }) =>
 	deleteStaffAccount(userId, Role.ADMIN)
 );
+export const deleteTeacher = command(z.object({ userId: z.string().min(1) }), ({ userId }) =>
+	deleteStaffAccount(userId, Role.TEACHER)
+);
 
-async function setStaffDisabled(userId: string, disabled: boolean, role: StaffRole) {
-	const label = role === Role.ADMIN ? 'Administrator' : 'Registrar';
+async function setStaffDisabled(userId: string, disabled: boolean, role: ManagedStaffRole) {
+	const label = roleLabels[role];
 	const { locals, request } = getRequestEvent();
 	validateUser(locals, [Role.ADMIN]);
 	if (role === Role.ADMIN && disabled && userId === locals.user.id)
@@ -169,23 +170,31 @@ export const setRegistrarDisabled = command(staffAccessSchema, ({ userId, disabl
 export const setAdminDisabled = command(staffAccessSchema, ({ userId, disabled }) =>
 	setStaffDisabled(userId, disabled, Role.ADMIN)
 );
+export const setTeacherDisabled = command(staffAccessSchema, ({ userId, disabled }) =>
+	setStaffDisabled(userId, disabled, Role.TEACHER)
+);
 
 export const revokeAccountSessions = command(
 	z.object({ userId: z.string().min(1) }),
 	async ({ userId }) => {
-		const { locals, request } = getRequestEvent();
+		const { locals } = getRequestEvent();
 		validateUser(locals, [Role.ADMIN, Role.REGISTRAR]);
-		const target = db.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
-		if (!target || ![Role.STUDENT, Role.REGISTRAR, Role.ADMIN].includes(target.role as Role))
-			error(404, 'Account not found.');
-		if (target.role !== Role.STUDENT && locals.user.role !== Role.ADMIN)
-			error(403, 'Only administrators can revoke staff sessions.');
+		const canRevokeStaff = locals.user.role === Role.ADMIN;
 		try {
-			await auth.api.revokeUserSessions({ body: { userId }, headers: request.headers });
-			return { success: true };
+			return db.transaction(
+				(tx) => {
+					const target = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
+					if (!target || !Object.values(Role).includes(target.role))
+						error(404, 'Account not found.');
+					if (target.role !== Role.STUDENT && !canRevokeStaff)
+						error(403, 'Only administrators can revoke staff sessions.');
+					tx.delete(session).where(eq(session.userId, userId)).run();
+					return { success: true };
+				},
+				{ behavior: 'immediate' }
+			);
 		} catch (cause) {
-			if (isAPIError(cause) && (cause.statusCode === 401 || cause.statusCode === 403))
-				error(cause.statusCode, 'You do not have permission to revoke these sessions.');
+			if (isHttpError(cause)) throw cause;
 			console.error('Account session revocation failed:', cause);
 			error(500, 'Failed to revoke sessions. Please try again.');
 		}
@@ -230,6 +239,8 @@ export const resendMagicLink = command(
 			.get();
 		if (target?.role === Role.ADMIN && locals.user.role !== Role.ADMIN)
 			error(403, 'Only administrators can resend administrator setup links.');
+		if (target?.role === Role.TEACHER && locals.user.role !== Role.ADMIN)
+			error(403, 'Only administrators can resend teacher setup links.');
 		await sendPasswordResetLink(email, request.headers);
 
 		return {
@@ -269,7 +280,9 @@ function rejectExistingEmail(email: string, excludeUserId?: string) {
 				? 'A registrar account already exists with this email.'
 				: existing.role === Role.ADMIN
 					? 'An administrator account already exists with this email.'
-					: 'An account already exists with this email.';
+					: existing.role === Role.TEACHER
+						? 'A teacher account already exists with this email.'
+						: 'An account already exists with this email.';
 	error(409, message);
 }
 
@@ -301,7 +314,7 @@ async function createUser(data: CreateUserSchema, role: Role, headers: Headers) 
 
 async function createStaffAccount(
 	data: CreateUserSchema,
-	role: StaffRole
+	role: ManagedStaffRole
 ): Promise<CreateUserResult> {
 	const { locals, request } = getRequestEvent();
 	validateUser(locals, [Role.ADMIN]);
@@ -327,6 +340,9 @@ export const createRegistrar = command(createUserSchema, (data) =>
 );
 export const createAdmin = command(createUserSchema, (data) =>
 	createStaffAccount(data, Role.ADMIN)
+);
+export const createTeacher = command(createUserSchema, (data) =>
+	createStaffAccount(data, Role.TEACHER)
 );
 
 async function createStudentAccount(data: z.infer<typeof createStudentSchema>, headers: Headers) {
@@ -517,8 +533,8 @@ const updateStaffSchema = createUserSchema.extend({
 	})
 });
 
-function updateStaffAccount(data: z.infer<typeof updateStaffSchema>, role: StaffRole) {
-	const label = role === Role.ADMIN ? 'Administrator' : 'Registrar';
+function updateStaffAccount(data: z.infer<typeof updateStaffSchema>, role: ManagedStaffRole) {
+	const label = roleLabels[role];
 	const { locals } = getRequestEvent();
 	validateUser(locals, [Role.ADMIN]);
 	try {
@@ -559,6 +575,9 @@ export const updateRegistrar = command(updateStaffSchema, (data) =>
 );
 export const updateAdmin = command(updateStaffSchema, (data) =>
 	updateStaffAccount(data, Role.ADMIN)
+);
+export const updateTeacher = command(updateStaffSchema, (data) =>
+	updateStaffAccount(data, Role.TEACHER)
 );
 
 export const updateStudent = command(updateStudentSchema, (data) => {

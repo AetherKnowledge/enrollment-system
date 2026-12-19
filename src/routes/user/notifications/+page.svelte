@@ -21,7 +21,7 @@
 	let { data }: PageProps = $props();
 	let selected = $state<string | null>(null);
 	let busy = $state(false);
-	const canRead = $derived(data.role === 'student');
+	const canRead = $derived(data.canRead);
 	const formatter = new Intl.DateTimeFormat('en-PH', {
 		timeZone: 'Asia/Manila',
 		dateStyle: 'medium',
@@ -174,7 +174,7 @@
 									></span>
 								{/if}
 							</span>
-							{#if data.role !== 'student'}
+							{#if !canRead}
 								<span class="mt-1 block text-xs font-medium text-base-content/65">
 									To {item.recipientName}
 								</span>
@@ -221,7 +221,7 @@
 					</span>
 					<h3 class="mt-5 text-xl font-bold tracking-tight">{current.title}</h3>
 					<p class="mt-2 text-xs text-base-content/45">{current.date}</p>
-					{#if data.role !== 'student'}
+					{#if !canRead}
 						<p class="mt-4 text-xs text-base-content/60">
 							To {current.recipientName} · {current.actorName
 								? `By ${current.actorName}`
@@ -231,7 +231,7 @@
 					<p class="mt-6 text-sm leading-relaxed whitespace-pre-line text-base-content/70">
 						{current.message}
 					</p>
-					{#if current.enrollmentId}
+					{#if current.enrollmentId && data.role !== 'teacher'}
 						<a
 							class="btn mt-5 btn-primary btn-sm"
 							href={data.role === 'student'

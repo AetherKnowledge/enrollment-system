@@ -70,7 +70,8 @@ async function fixture(t) {
 				roles: {
 					admin: permissions.adminRole,
 					registrar: permissions.registrarRole,
-					student: permissions.studentRole
+					student: permissions.studentRole,
+					teacher: permissions.teacherRole
 				}
 			})
 		]
@@ -81,7 +82,8 @@ async function fixture(t) {
 		['owner', 'admin'],
 		['other', 'admin'],
 		['registrar', 'registrar'],
-		['student', 'student']
+		['student', 'student'],
+		['teacher', 'teacher']
 	]) {
 		const created = await auth.api.createUser({
 			body: {
@@ -162,10 +164,10 @@ async function fixture(t) {
 		invitations,
 		signIn,
 		...actions,
-		list: (query = '') =>
+		list: (query = '', role = roles.Role.ADMIN) =>
 			loadStaffAccounts(
 				{ locals: state.locals, url: new URL('http://localhost:3000/user/admins' + query) },
-				roles.Role.ADMIN
+				role
 			),
 		input: (id, changes = {}) => {
 			const row = db.select().from(schema.user).where(eq(schema.user.id, id)).get();
@@ -238,6 +240,55 @@ test('admin listing, invitation, edit and resend enforce role boundaries', async
 	);
 	// Editing your own account is allowed.
 	assert.equal(f.updateAdmin(f.input(f.ids.owner, { firstName: 'Owner' })).success, true);
+});
+
+test('admins manage teacher accounts and teachers have no account management permissions', async (t) => {
+	const f = await fixture(t);
+	assert.deepEqual(permissions.teacherRole.statements, { user: [], session: [] });
+	assert.deepEqual(permissions.registrarRole.statements.session, ['list']);
+	const teacherHeaders = await f.signIn('teacher');
+	assert.equal((await f.auth.api.getSession({ headers: teacherHeaders })).user.role, 'teacher');
+	const data = { firstName: 'New', middleName: '', lastName: 'Teacher', email: 'new@example.com' };
+	const teacherPage = load('src/routes/user/teachers/+page.server.ts', {
+		'#lib/Roles.js': roles,
+		'#lib/server/staff-accounts.js': {
+			loadStaffAccounts: ({ url }, role) => f.list(url.search, role)
+		}
+	});
+	const loadTeachers = () =>
+		teacherPage.load({ url: new URL('http://localhost:3000/user/teachers') });
+	const created = await f.createTeacher(data);
+	assert.equal(created.invitationSent, true);
+	assert.deepEqual(
+		new Set((await loadTeachers()).users.map((user) => user.id)),
+		new Set([f.ids.teacher, created.userId])
+	);
+	const input = f.input(created.userId, { firstName: 'Updated' });
+	const target = { userId: created.userId };
+	const adminLocals = f.state.locals;
+	for (const role of ['teacher', 'registrar']) {
+		f.state.locals = { user: { id: f.ids[role], role }, session: {} };
+		await assert.rejects(loadTeachers(), status(403));
+		await assert.rejects(f.createTeacher(data), status(403));
+		assert.throws(() => f.updateTeacher(input), status(403));
+		assert.throws(() => f.deleteTeacher(target), status(403));
+		await assert.rejects(f.setTeacherDisabled({ ...target, disabled: true }), status(403));
+		await assert.rejects(f.resendMagicLink({ email: data.email }), status(403));
+		await assert.rejects(f.revokeAccountSessions(target), status(403));
+	}
+	f.state.locals = adminLocals;
+	f.updateTeacher(input);
+	await f.resendMagicLink({ email: data.email });
+	await f.setTeacherDisabled({ ...target, disabled: true });
+	assert.equal(
+		(await loadTeachers()).users.find((user) => user.id === created.userId).banned,
+		true
+	);
+	await f.setTeacherDisabled({ ...target, disabled: false });
+	await f.revokeAccountSessions({ userId: f.ids.teacher });
+	assert.equal(await f.auth.api.getSession({ headers: teacherHeaders }), null);
+	f.deleteTeacher(target);
+	assert.equal((await loadTeachers()).total, 1);
 });
 
 test('admin access controls prevent self-disable/delete and preserve authored records', async (t) => {

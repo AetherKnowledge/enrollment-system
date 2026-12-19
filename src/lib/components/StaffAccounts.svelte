@@ -28,26 +28,33 @@
 	import {
 		createAdmin,
 		createRegistrar,
+		createTeacher,
 		updateAdmin,
 		updateRegistrar,
+		updateTeacher,
 		deleteAdmin,
 		deleteRegistrar,
+		deleteTeacher,
 		resendMagicLink,
 		setAdminDisabled,
-		setRegistrarDisabled
+		setRegistrarDisabled,
+		setTeacherDisabled
 	} from '#lib/actions/user.remote.js';
 
-	import { Role } from '#lib/Roles.js';
+	import { Role, roleLabels } from '#lib/Roles.js';
 	import type { loadStaffAccounts } from '#lib/server/staff-accounts.js';
 	let { data }: { data: Awaited<ReturnType<typeof loadStaffAccounts>> } = $props();
-	const isAdmin = $derived(data.managedRole === Role.ADMIN);
-	const noun = $derived(isAdmin ? 'administrator' : 'registrar');
-	const label = $derived(isAdmin ? 'Administrator' : 'Registrar');
-	const pluralLabel = $derived(isAdmin ? 'Administrators' : 'Registrars');
-	const createStaff = $derived(isAdmin ? createAdmin : createRegistrar);
-	const updateStaff = $derived(isAdmin ? updateAdmin : updateRegistrar);
-	const deleteStaff = $derived(isAdmin ? deleteAdmin : deleteRegistrar);
-	const setStaffDisabled = $derived(isAdmin ? setAdminDisabled : setRegistrarDisabled);
+	const actions = {
+		[Role.ADMIN]: [createAdmin, updateAdmin, deleteAdmin, setAdminDisabled],
+		[Role.REGISTRAR]: [createRegistrar, updateRegistrar, deleteRegistrar, setRegistrarDisabled],
+		[Role.TEACHER]: [createTeacher, updateTeacher, deleteTeacher, setTeacherDisabled]
+	} as const;
+	const label = $derived(roleLabels[data.managedRole]);
+	const noun = $derived(label.toLowerCase());
+	const pluralLabel = $derived(`${label}s`);
+	const [createStaff, updateStaff, deleteStaff, setStaffDisabled] = $derived(
+		actions[data.managedRole]
+	);
 
 	const accounts = $derived(data.users);
 	let staffDialog: HTMLDialogElement;
@@ -505,7 +512,7 @@
 								name="email"
 								bind:value={email}
 								type="email"
-								placeholder={`${isAdmin ? 'admin' : 'registrar'}@example.com`}
+								placeholder={`${data.managedRole}@example.com`}
 								autocomplete="email"
 								required
 								class="min-w-0 grow text-sm"

@@ -14,7 +14,9 @@ function loadNavigation(base = '') {
 	const exports = {};
 	const dependencies = {
 		'$app/paths': { resolve: (route) => base + route },
-		'#lib/Roles.js': { Role: { ADMIN: 'admin', REGISTRAR: 'registrar', STUDENT: 'student' } },
+		'#lib/Roles.js': {
+			Role: { ADMIN: 'admin', REGISTRAR: 'registrar', STUDENT: 'student', TEACHER: 'teacher' }
+		},
 		'@lucide/svelte': {}
 	};
 	new Function('require', 'exports', outputText)((id) => dependencies[id], exports);
@@ -54,7 +56,8 @@ for (const [role, expected] of [
 			'Settings'
 		]
 	],
-	['student', ['Dashboard', 'Enrollment', 'Notifications', 'Settings']]
+	['student', ['Dashboard', 'Enrollment', 'Notifications', 'Settings']],
+	['teacher', ['Dashboard', 'Notifications', 'Settings']]
 ]) {
 	test(`${role} receives the correct navigation groups and settings links`, () => {
 		const items = getSidebarItems(role);
@@ -66,9 +69,14 @@ for (const [role, expected] of [
 		if (role === 'admin') {
 			assert.deepEqual(
 				users.children.map((item) => item.label),
-				['Admins', 'Registrars', 'Students']
+				['Admins', 'Registrars', 'Teachers', 'Students']
 			);
-			for (const route of ['/user/students/123', '/user/registrars', '/user/admins'])
+			for (const route of [
+				'/user/students/123',
+				'/user/registrars',
+				'/user/admins',
+				'/user/teachers'
+			])
 				assert.equal(isActiveItem(users, route), true);
 			assert.equal(isActiveItem(users, '/user/dashboard'), false);
 		} else {

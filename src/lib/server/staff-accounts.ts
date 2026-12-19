@@ -1,5 +1,5 @@
 import { MAX_ITEMS_PER_PAGE } from '#lib/components/Table/TableValues.js';
-import { Role } from '#lib/Roles.js';
+import { Role, type ManagedStaffRole } from '#lib/Roles.js';
 import { user, filterUserSchema } from '#lib/schema.js';
 import { schemaFilters } from '#lib/server/filters.js';
 import { validateUser } from '#lib/server/auth.js';
@@ -10,7 +10,7 @@ import type { RequestEvent } from '@sveltejs/kit';
 
 export async function loadStaffAccounts(
 	{ locals, url }: Pick<RequestEvent, 'locals' | 'url'>,
-	role: Role.ADMIN | Role.REGISTRAR
+	role: ManagedStaffRole
 ) {
 	validateUser(locals, [Role.ADMIN]);
 
