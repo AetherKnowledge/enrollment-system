@@ -10,6 +10,7 @@ import {
 import { getCurriculumPrerequisiteError } from '#lib/subject-prerequisites.js';
 import { validateUser } from '#lib/server/auth.js';
 import { setProgramCurriculum, validateSubjectLimits } from '#lib/server/curriculum.js';
+import { validateTeacherAssignments } from '#lib/server/teacher-assignments.js';
 import { command, getRequestEvent } from '$app/server';
 import { error, isHttpError } from '@sveltejs/kit';
 import { and, eq, inArray } from 'drizzle-orm/sql/expressions';
@@ -26,6 +27,7 @@ const curriculumFieldValidation = {
 
 const curriculumSubjectFieldValidation = {
 	subjectId: z.string().trim().min(1, 'Subject ID is required'),
+	teacherId: z.string().trim().min(1, 'Teacher is required.'),
 	yearLevel: z.number().int().positive('Year level must be a positive integer'),
 	semester: z.number().int().positive('Semester must be a positive integer'),
 	units: z.number().int().positive('Units must be a positive integer')
@@ -95,6 +97,7 @@ function insertSubjects(
 		tx.insert(curriculumSubject)
 			.values({
 				subjectId: entry.subjectId,
+				teacherId: entry.teacherId,
 				yearLevel: entry.yearLevel,
 				semester: entry.semester,
 				units: entry.units,
@@ -143,6 +146,7 @@ export const createCurriculum = command(curriculumInsertSchema, (data) => {
 
 	try {
 		return db.transaction((tx) => {
+			validateTeacherAssignments(tx, subjects);
 			const created = tx
 				.insert(curriculum)
 				.values(curriculumData)
@@ -186,6 +190,7 @@ export const updateCurriculum = command(curriculumUpdateSchema, (data) => {
 				error(409, 'Published curricula cannot be edited. Create a revision.');
 			}
 			if (existing.archivedAt !== null) error(409, 'Unarchive this draft before editing it.');
+			validateTeacherAssignments(tx, subjects);
 
 			validateSubjectLimits(
 				subjects,
@@ -260,6 +265,7 @@ export const updateCurriculum = command(curriculumUpdateSchema, (data) => {
 					entryId: entry.id,
 					values: {
 						subjectId: entry.subjectId,
+						teacherId: entry.teacherId,
 						yearLevel: entry.yearLevel,
 						semester: entry.semester,
 						units: entry.units,

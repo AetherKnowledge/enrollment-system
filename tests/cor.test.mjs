@@ -56,6 +56,9 @@ function fixture(t) {
 	t.after(() => sqlite.close());
 	const db = drizzle(sqlite, { schema });
 	migrate(db, { migrationsFolder: 'drizzle' });
+	sqlite.exec(
+		"INSERT INTO user(id,name,first_name,last_name,email,role) VALUES ('fixture-teacher','Fixture Teacher','Fixture','Teacher','fixture-teacher@example.invalid','teacher');"
+	);
 	sqlite.pragma('foreign_keys=ON');
 	const dependencies = {
 		'#lib/Roles.js': roles,
@@ -83,10 +86,10 @@ function fixture(t) {
 		('empty','OTHER','c1','C',2026,1,1,'enrolled',0);
 		UPDATE student SET enrollment_id='current' WHERE user_id='a';
 		INSERT INTO subject(id,code,name) VALUES('s1','CHANGED','Catalog renamed subject'),('s2','NOW','Different catalog subject');
-		INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade) VALUES
-		('old-s1','old','s1','extra','IS101','Historical subject title',2.5,1.25),
-		('old-s2','old','s2','extra','IS102','Practicum',4,NULL),
-		('current-s1','current','s1','extra','AC101','Current enrollment subject',3,5);
+		INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade, teacher_id) VALUES
+		('old-s1','old','s1','extra','IS101','Historical subject title',2.5,1.25, 'fixture-teacher'),
+		('old-s2','old','s2','extra','IS102','Practicum',4,NULL, 'fixture-teacher'),
+		('current-s1','current','s1','extra','AC101','Current enrollment subject',3,5, 'fixture-teacher');
 	`);
 	return {
 		sqlite,

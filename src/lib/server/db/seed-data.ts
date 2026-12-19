@@ -218,7 +218,7 @@ const curricula = [
 // 	'Adrian Lopez'
 // ];
 
-export function seedAcademicData(db: BetterSQLite3Database<typeof schema>) {
+export function seedAcademicData(db: BetterSQLite3Database<typeof schema>, teacherId?: string) {
 	return db.transaction((tx) => {
 		const created = {
 			programs: tx
@@ -236,6 +236,7 @@ export function seedAcademicData(db: BetterSQLite3Database<typeof schema>) {
 			curricula: 0,
 			students: 0
 		};
+		if (!teacherId) return created;
 		const catalogPrograms = new Map(
 			tx
 				.select()
@@ -274,6 +275,7 @@ export function seedAcademicData(db: BetterSQLite3Database<typeof schema>) {
 				tx.insert(schema.curriculumSubject)
 					.values({
 						curriculumId: curriculum.id,
+						teacherId,
 						subjectId: subject.id,
 						yearLevel,
 						semester,

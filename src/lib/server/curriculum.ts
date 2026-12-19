@@ -5,12 +5,14 @@ import {
 	enrollment,
 	program,
 	studentData,
-	subject
+	subject,
+	user
 } from '#lib/schema.js';
 import { db, type Transaction } from '#lib/server/db/index.js';
 import { error } from '@sveltejs/kit';
-import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, isNotNull, sql } from 'drizzle-orm';
 import { getCurriculumPrerequisiteError } from '#lib/subject-prerequisites.js';
+import { getTeacherOptions } from '#lib/server/teacher-assignments.js';
 
 export function getCurrentStudentCurriculumId(userId: string): string | null {
 	// Follow the student's enrollment, not the program's latest curriculum revision.
@@ -155,8 +157,9 @@ export function getCurriculum(id: string) {
 		.get();
 	if (!record) error(404, 'Curriculum not found.');
 	const entries = db
-		.select()
+		.select({ ...getTableColumns(curriculumSubject), teacherName: user.name })
 		.from(curriculumSubject)
+		.leftJoin(user, eq(user.id, curriculumSubject.teacherId))
 		.where(eq(curriculumSubject.curriculumId, id))
 		.orderBy(
 			asc(curriculumSubject.yearLevel),
@@ -178,6 +181,7 @@ export function getCurriculum(id: string) {
 
 export function getCurriculumCatalogs() {
 	return {
+		teachers: getTeacherOptions(db),
 		programs: db
 			.select({
 				id: program.id,

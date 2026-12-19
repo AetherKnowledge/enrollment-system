@@ -24,6 +24,7 @@ import { z } from 'zod';
 import { documentEnrollmentBlock } from '#lib/server/documents.js';
 import { getClearancePolicy } from '#lib/server/clearance-settings.js';
 import { getMissingPrerequisites } from '#lib/subject-prerequisites.js';
+import { validateTeacherAssignments } from '#lib/server/teacher-assignments.js';
 
 export function getEnrollmentPrerequisites(
 	database: typeof db | Transaction,
@@ -79,6 +80,7 @@ export const enrollStudentSchema = z.object({
 		.array(
 			z.object({
 				id: z.string().trim().min(1, 'Subject ID is required'),
+				teacherId: z.string().trim().min(1).optional(),
 				units: z.number().positive('Units must be positive')
 			})
 		)
@@ -285,7 +287,8 @@ export function getEnrollmentSubjects(
 	data: EnrollStudentInput,
 	selectedCurriculum: typeof curriculum.$inferSelect,
 	studentId: string,
-	excludedEnrollmentId?: string
+	excludedEnrollmentId?: string,
+	existingTeachers?: ReadonlyMap<string, string>
 ) {
 	if (
 		data.yearLevel > selectedCurriculum.yearLevels ||
@@ -325,16 +328,14 @@ export function getEnrollmentSubjects(
 			`Prerequisites not completed: ${missing.map((entry) => `${catalog.get(entry.subjectId)!.code} requires ${entry.code} (${entry.status})`).join('; ')}. Pass and finalize these prerequisite subjects in an earlier term before enrolling.`
 		);
 
-	// Only subjects in this year and semester count as curriculum subjects. Others are extras.
-	const matchingSubjects = new Map(
+	const curriculumSubjects = new Map(
 		database
 			.select()
 			.from(curriculumSubject)
 			.where(
 				and(
 					eq(curriculumSubject.curriculumId, selectedCurriculum.id),
-					eq(curriculumSubject.yearLevel, data.yearLevel),
-					eq(curriculumSubject.semester, data.semester)
+					inArray(curriculumSubject.subjectId, ids)
 				)
 			)
 			.all()
@@ -343,11 +344,19 @@ export function getEnrollmentSubjects(
 
 	// Preserve published names and codes for curriculum subjects; all subjects allow custom units.
 	const subjects: EnrollmentSubjectValues[] = data.subjects.map((entry) => {
-		const match = matchingSubjects.get(entry.id);
+		const curriculumEntry = curriculumSubjects.get(entry.id);
+		const match =
+			curriculumEntry?.yearLevel === data.yearLevel && curriculumEntry.semester === data.semester
+				? curriculumEntry
+				: undefined;
 		const catalogSubject = catalog.get(entry.id)!;
+		const teacherId =
+			entry.teacherId ?? existingTeachers?.get(entry.id) ?? curriculumEntry?.teacherId;
+		if (!teacherId) error(400, `Select a teacher for ${catalogSubject.code}.`);
 
 		return {
 			subjectId: entry.id,
+			teacherId,
 			curriculumSubjectId: match?.id ?? null,
 			source: match ? SubjectSource.CURRICULUM : SubjectSource.EXTRA,
 			subjectCode: match?.subjectCode ?? catalogSubject.code,
@@ -355,6 +364,7 @@ export function getEnrollmentSubjects(
 			units: entry.units
 		};
 	});
+	validateTeacherAssignments(database, subjects);
 
 	return subjects;
 }

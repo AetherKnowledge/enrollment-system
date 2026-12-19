@@ -11,7 +11,13 @@
 	} from '@lucide/svelte';
 	import type { Snippet } from 'svelte';
 	import SearchableSelect from '../Dropdown/SearchableSelect.svelte';
-	import { filterFields, filterKeys, type FilterSchema, type FilterValues } from './fields.js';
+	import {
+		filterFields,
+		filterKeys,
+		type FilterOptions,
+		type FilterSchema,
+		type FilterValues
+	} from './fields.js';
 
 	let {
 		schema,
@@ -27,7 +33,7 @@
 		onchange: () => void;
 		onclear: () => void;
 		children?: Snippet;
-		options?: Record<string, string[]>;
+		options?: FilterOptions;
 		extraCount?: number;
 	} = $props();
 	const id = $props.id();
@@ -185,6 +191,9 @@
 								</div>
 							</fieldset>
 						{:else}
+							{@const choices = (field.options ?? options[field.key] ?? []).map((option) =>
+								typeof option === 'string' ? { value: option, label: option } : option
+							)}
 							<div
 								class={`min-w-0 space-y-2 rounded-xl border p-3.5 transition-colors ${active ? 'border-primary/25 bg-primary/5' : 'border-base-300/80 bg-base-200/30'}`}
 							>
@@ -204,13 +213,7 @@
 										id={`filter-${id}-${field.key}`}
 										label={field.label}
 										bind:value={() => values[field.key] ?? '', (value) => change(field.key, value)}
-										options={[
-											{ value: '', label: 'Any' },
-											...(field.options ?? options[field.key] ?? []).map((value) => ({
-												value,
-												label: value
-											}))
-										]}
+										options={[{ value: '', label: 'Any' }, ...choices]}
 										placeholder="Any"
 										searchLabel={`Search ${field.label.toLowerCase()}`}
 									/>
@@ -227,8 +230,8 @@
 											<option value="true">Yes</option>
 											<option value="false">No</option>
 										{:else}
-											{#each field.options ?? options[field.key] ?? [] as option (option)}
-												<option value={option}>{option}</option>
+											{#each choices as option (option.value)}
+												<option value={option.value}>{option.label}</option>
 											{/each}
 										{/if}
 									</select>

@@ -289,6 +289,19 @@ test('admins manage teacher accounts and teachers have no account management per
 	assert.equal(await f.auth.api.getSession({ headers: teacherHeaders }), null);
 	f.deleteTeacher(target);
 	assert.equal((await loadTeachers()).total, 1);
+	f.sqlite.exec(`
+		INSERT INTO program(id,code,name) VALUES('p','P','Program');
+		INSERT INTO curriculum(id,program_code,name) VALUES('c','P','Curriculum');
+		INSERT INTO subject(id,code,name) VALUES('s','S','Subject');
+	`);
+	f.sqlite
+		.prepare(
+			`INSERT INTO curriculum_subject
+		(id,curriculum_id,subject_id,teacher_id,year_level,semester,units,subject_code,subject_name)
+		VALUES('entry','c','s',?,1,1,3,'S','Subject')`
+		)
+		.run(f.ids.teacher);
+	assert.throws(() => f.deleteTeacher({ userId: f.ids.teacher }), status(409));
 });
 
 test('admin access controls prevent self-disable/delete and preserve authored records', async (t) => {

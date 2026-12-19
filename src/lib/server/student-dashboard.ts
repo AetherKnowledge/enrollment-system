@@ -22,7 +22,7 @@ export function buildStudentDashboard(
 			code: subject.subjectCode,
 			name: subject.subjectName,
 			units: subject.units,
-			grade: formatGrade(grade, finalized ? 'INC' : '—'),
+			grade: formatGrade(grade, finalized ? 'INC' : 'Pending'),
 			status
 		};
 	});

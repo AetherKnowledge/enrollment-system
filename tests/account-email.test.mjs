@@ -162,6 +162,10 @@ function fixture(
 			})
 		}
 	};
+	dependencies['#lib/server/teacher-assignments.js'] = loadModule(
+		'src/lib/server/teacher-assignments.ts',
+		dependencies
+	);
 	const enrollment = loadModule('src/lib/server/enrollment.ts', dependencies);
 	dependencies['#lib/server/enrollment.js'] = enrollment;
 	return { ...loadModule('src/lib/actions/user.remote.ts', dependencies), state, db, auth };

@@ -24,15 +24,16 @@ test('registrar deletion migration preserves attempts and supports guarded rollb
 		VALUES('es','e','s','extra','IS101','Introduction',3,2.5,'r',1000);
 	`);
 	const before = sqlite.prepare('SELECT * FROM enrollment_subject').all();
+	const throughRegistrarDeletion = migrationConfigThrough(t, 29);
 	assert.throws(() => sqlite.exec("DELETE FROM user WHERE id='r'"));
-	migrate(db, { migrationsFolder: 'drizzle' });
+	migrate(db, throughRegistrarDeletion);
 	assert.deepEqual(sqlite.prepare('SELECT * FROM enrollment_subject').all(), before);
 	const rollback = readFileSync('drizzle/rollback/0029_registrar_deletion.sql', 'utf8');
 	sqlite.exec(rollback);
 	assert.deepEqual(sqlite.prepare('SELECT * FROM enrollment_subject').all(), before);
 	assert.throws(() => sqlite.exec("DELETE FROM user WHERE id='r'"));
-	migrate(db, { migrationsFolder: 'drizzle' });
-	migrate(db, { migrationsFolder: 'drizzle' });
+	migrate(db, throughRegistrarDeletion);
+	migrate(db, throughRegistrarDeletion);
 	sqlite.exec("DELETE FROM user WHERE id='r'");
 	assert.deepEqual(sqlite.prepare('SELECT * FROM enrollment_subject').all(), [
 		{ ...before[0], added_by: null }

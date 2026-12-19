@@ -56,16 +56,17 @@ test('curriculum pages save complete drafts, retain row IDs, and keep registrars
 			let subjects=$state([{id:'s1',name:'Introduction',code:'IS101',isActive:true},{id:'s2',name:'Programming',code:'IS102',isActive:true}]);
 			window.updateCatalogs=()=>{programs=[programs[0],...window.newPrograms];subjects=[...subjects.slice(0,2),...window.newSubjects];};
 			const curriculum={id:'c',name:'2026 Curriculum',programName:'Information Systems',programCode:'BSIS',yearLevels:4,semesters:2,publishedAt:null,isActive:true};
-			const entries=[{id:'entry-1',curriculumId:'c',subjectId:'s1',subjectName:'Original Introduction',subjectCode:'IS101',yearLevel:1,semester:1,units:3}];
+			const teachers=[{id:'fixture-teacher',name:'Fixture Teacher',email:'fixture-teacher@example.invalid'}];
+			const entries=[{id:'entry-1',curriculumId:'c',subjectId:'s1',teacherId:'fixture-teacher',subjectName:'Original Introduction',subjectCode:'IS101',yearLevel:1,semester:1,units:3}];
 			const multiEntries=[...entries,{...entries[0],id:'entry-2',subjectId:'s2',subjectName:'Programming',subjectCode:'IS102',yearLevel:2,semester:2,units:4}];
 			const programCurricula=[{id:'c',programCode:'BSIS',name:'2026 Curriculum',publishedAt:new Date(),status:'active'},{id:'replacement',programCode:'BSIS',name:'Replacement Curriculum',publishedAt:null,status:'draft'},{id:'foreign',programCode:'ACT',name:'Foreign Curriculum',publishedAt:null,status:'draft'}];
 		</script>
 		{#key mode}
-			{#if mode==='new'}<Editor {programs} {subjects} />
+			{#if mode==='new'}<Editor {programs} {subjects} {teachers} />
 			{:else if mode.startsWith('catalog-subject')}<Subjects data={{records:subjects.map(record=>({...record,description:'Existing description'})),total:1,search:'',status:'all',filters:{},canManage:!mode.endsWith('registrar')}} />
 			{:else if mode.startsWith('catalog-program')}<Programs data={{records:programs.map(record=>({...record,description:'Existing description',activeCurriculumId:mode.startsWith('catalog-program-linked')&&record.id==='p'?'c':null,activeCurriculum:mode.startsWith('catalog-program-linked')&&record.id==='p'?curriculum:null})),curricula:programCurricula,total:1,search:'',status:'all',filters:{},canManage:!mode.endsWith('registrar')}} />
-			{:else if mode==='edit'}<Editor {programs} {subjects} {curriculum} {entries} />
-			{:else if mode==='multi-edit'||mode==='prerequisite-edit'}<Editor {programs} {subjects} {curriculum} entries={multiEntries.map((entry)=>({...entry,prerequisiteIds:mode==='prerequisite-edit'&&entry.subjectId==='s2'?['s1']:[]}))} />
+			{:else if mode==='edit'}<Editor {programs} {subjects} {teachers} {curriculum} {entries} />
+			{:else if mode==='multi-edit'||mode==='prerequisite-edit'}<Editor {programs} {subjects} {teachers} {curriculum} entries={multiEntries.map((entry)=>({...entry,prerequisiteIds:mode==='prerequisite-edit'&&entry.subjectId==='s2'?['s1']:[]}))} />
 			{:else if mode==='empty'}<Editor programs={[]} subjects={[]} />
 			{:else if mode.startsWith('student-')}<List data={{isStudent:true,studentCurriculum:mode==='student-empty'?null:{curriculum:{...curriculum,status:'archived',publishedAt:new Date()},entries:multiEntries},records:[],total:0,canManage:false}} />
 			{:else if mode.startsWith('list')}<List data={{records:[{...curriculum,status:curriculumStatus,publishedAt:curriculumStatus==='draft'?null:new Date(),subjectCount:1,totalUnits:3}],total:1,search:'',status:'all',filters:{},canManage:mode==='list-admin'}} />
@@ -230,7 +231,16 @@ test('curriculum pages save complete drafts, retain row IDs, and keep registrars
 			programCode: 'BSIS',
 			yearLevels: 4,
 			semesters: 2,
-			subjects: [{ subjectId: 's1', yearLevel: 2, semester: 2, units: 4, prerequisiteIds: [] }]
+			subjects: [
+				{
+					subjectId: 's1',
+					teacherId: 'fixture-teacher',
+					yearLevel: 2,
+					semester: 2,
+					units: 4,
+					prerequisiteIds: []
+				}
+			]
 		});
 		assert.equal(
 			await page.evaluate(() => window.navigation.at(-1).url),
@@ -504,8 +514,24 @@ test('curriculum pages save complete drafts, retain row IDs, and keep registrars
 		});
 		await expect.poll(() => page.evaluate(() => window.updates.length)).toBe(4);
 		assert.deepEqual(await page.evaluate(() => window.updates.at(-1).subjects), [
-			{ id: 'entry-1', subjectId: 's1', yearLevel: 1, semester: 1, units: 6, prerequisiteIds: [] },
-			{ id: 'entry-2', subjectId: 's2', yearLevel: 2, semester: 2, units: 7, prerequisiteIds: [] }
+			{
+				id: 'entry-1',
+				subjectId: 's1',
+				teacherId: 'fixture-teacher',
+				yearLevel: 1,
+				semester: 1,
+				units: 6,
+				prerequisiteIds: []
+			},
+			{
+				id: 'entry-2',
+				subjectId: 's2',
+				teacherId: 'fixture-teacher',
+				yearLevel: 2,
+				semester: 2,
+				units: 7,
+				prerequisiteIds: []
+			}
 		]);
 
 		await page.evaluate(() => window.show('edit'));

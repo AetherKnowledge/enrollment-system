@@ -20,6 +20,7 @@ function loadModule(filename, dependencies = {}, sourceOverride) {
 }
 const roles = loadModule('src/lib/Roles.ts');
 const { Role } = roles;
+const teacherFilters = loadModule('src/routes/user/teacher/filters.ts');
 const schema = loadModule('src/lib/schema.ts', {
 	'#lib/Roles.js': { Role },
 	'./email': loadModule('src/lib/email.ts')
@@ -43,6 +44,9 @@ function fixture(t, finalized = true) {
 	t.after(() => sqlite.close());
 	const db = drizzle(sqlite, { schema });
 	migrate(db, { migrationsFolder: 'drizzle' });
+	sqlite.exec(
+		"INSERT INTO user(id,name,first_name,last_name,email,role) VALUES ('fixture-teacher','Fixture Teacher','Fixture','Teacher','fixture-teacher@example.invalid','teacher');"
+	);
 	sqlite.pragma('foreign_keys = ON');
 	sqlite.exec(`
 		INSERT INTO user(id,name,email,role,first_name,last_name) VALUES ('u','Maria Cruz','maria@example.com','student','Maria','Cruz'),
@@ -64,15 +68,15 @@ function fixture(t, finalized = true) {
 			.run(`s${index}`, `S${index}`, `Subject ${index}`);
 		sqlite
 			.prepare(
-				`INSERT INTO enrollment_subject (id, enrollment_id, subject_id, source, subject_code, subject_name, units, grade, added_by)
-			VALUES (?, 'current', ?, 'extra', ?, ?, 3, ?, 'u')`
+				`INSERT INTO enrollment_subject (id, enrollment_id, subject_id, source, subject_code, subject_name, units, grade, added_by, teacher_id)
+			VALUES (?, 'current', ?, 'extra', ?, ?, 3, ?, 'u', 'fixture-teacher')`
 			)
 			.run(`es${index}`, `s${index}`, `S${index}`, `Published subject ${index}`, grade);
 	}
 	sqlite
 		.prepare(
-			`INSERT INTO enrollment_subject (id, enrollment_id, subject_id, source, subject_code, subject_name, units, grade, added_by)
-		VALUES ('private-subject', 'private', 's0', 'extra', 'SECRET', 'Private subject', 3, 5, 'other')`
+			`INSERT INTO enrollment_subject (id, enrollment_id, subject_id, source, subject_code, subject_name, units, grade, added_by, teacher_id)
+		VALUES ('private-subject', 'private', 's0', 'extra', 'SECRET', 'Private subject', 3, 5, 'other', 'fixture-teacher')`
 		)
 		.run();
 	const dependencies = {
@@ -116,7 +120,36 @@ function fixture(t, finalized = true) {
 		'src/lib/server/clearance-settings.ts',
 		dependencies
 	);
+	dependencies['#lib/server/teacher-assignments.js'] = loadModule(
+		'src/lib/server/teacher-assignments.ts',
+		dependencies
+	);
+	dependencies['#lib/server/teacher-dashboard.js'] = loadModule(
+		'src/lib/server/teacher-dashboard.ts',
+		dependencies
+	);
 	const { load } = loadModule('src/routes/user/dashboard/+page.server.ts', dependencies);
+	const teacherDependencies = {
+		...dependencies,
+		'../filters.js': teacherFilters,
+		'@sveltejs/kit': { redirect }
+	};
+	const teacherSubjectsLoad = loadModule(
+		'src/routes/user/teacher/subjects/+page.server.ts',
+		teacherDependencies
+	).load;
+	const teacherStudentsLoad = loadModule(
+		'src/routes/user/teacher/students/+page.server.ts',
+		teacherDependencies
+	).load;
+	const teacherGradesLoad = loadModule(
+		'src/routes/user/teacher/students/[studentId]/grades/+page.server.ts',
+		{
+			...teacherDependencies,
+			'$app/paths': { resolve: (path) => path },
+			'@sveltejs/kit': { error }
+		}
+	).load;
 	const historyLoad = loadModule('src/routes/user/enrollment/+page.server.ts', dependencies).load;
 	const studentsLoad = loadModule('src/routes/user/students/+page.server.ts', {
 		...dependencies,
@@ -135,6 +168,18 @@ function fixture(t, finalized = true) {
 		staff: (role, now) =>
 			dependencies['#lib/server/staff-dashboard.js'].getStaffDashboard(role, now),
 		load: (id, role) => load(event(id, role)),
+		teacherSubjects: (id, role, query = '') =>
+			teacherSubjectsLoad({
+				...event(id, role),
+				url: new URL(`https://example.com/user/teacher/subjects${query}`)
+			}),
+		teacherStudents: (id, role, query = '') =>
+			teacherStudentsLoad({
+				...event(id, role),
+				url: new URL(`https://example.com/user/teacher/students${query}`)
+			}),
+		teacherGrades: (id, role, studentId) =>
+			teacherGradesLoad({ ...event(id, role), params: { studentId } }),
 		students: (query = '', role = Role.ADMIN) =>
 			studentsLoad({
 				...event('staff', role),
@@ -143,6 +188,146 @@ function fixture(t, finalized = true) {
 		history: (id) => historyLoad(event(id))
 	};
 }
+
+test('teacher subjects count only current enrolled students assigned to the signed-in teacher', (t) => {
+	const f = fixture(t);
+	f.sqlite.exec(`
+		INSERT INTO user(id,name,first_name,last_name,email,role)
+		VALUES ('other-teacher','Other Teacher','Other','Teacher','other-teacher@example.invalid','teacher');
+		UPDATE program SET active_curriculum_id = 'c' WHERE id = 'p';
+		UPDATE curriculum SET published_at = 1000 WHERE id = 'c';
+		INSERT INTO curriculum_subject(id,curriculum_id,subject_id,teacher_id,year_level,semester,units,subject_code,subject_name)
+		VALUES ('default-s1','c','s1','fixture-teacher',2,1,3,'S1','Subject 1');
+		UPDATE enrollment_subject SET teacher_id = 'other-teacher' WHERE id = 'es1';
+		INSERT INTO curriculum(id, program_code, name) VALUES ('c2', 'BSIS', 'Second curriculum');
+		UPDATE enrollment SET curriculum_id = 'c2', finalized_grades = 0 WHERE id = 'private';
+		INSERT INTO enrollment_subject(id,enrollment_id,subject_id,teacher_id,source,subject_code,subject_name,units)
+		VALUES ('historical-s0','newer','s0','fixture-teacher','extra','S0','Subject 0',3);
+	`);
+	const counts = (id, query) =>
+		Object.fromEntries(
+			f
+				.teacherSubjects(id, Role.TEACHER, query)
+				.subjects.map((entry) => [entry.code, entry.studentCount])
+		);
+	assert.deepEqual(counts('fixture-teacher'), { S0: 2, S2: 1, S3: 1, S4: 1, S5: 1 });
+	assert.deepEqual(counts('other-teacher'), { S1: 1 });
+	assert.deepEqual(counts('fixture-teacher', '?q=subject%200&status=finalized'), { S0: 1 });
+	assert.deepEqual(counts('fixture-teacher', '?q=s0&status=not-finalized&filter.curriculumId=c2'), {
+		S0: 1
+	});
+	assert.deepEqual(counts('fixture-teacher', '?status=finalized&filter.curriculumId=c2'), {});
+	assert.deepEqual(counts('fixture-teacher', '?filter.curriculumId=missing'), {});
+	const filtered = f.teacherSubjects(
+		'fixture-teacher',
+		Role.TEACHER,
+		'?q=s0&status=not-finalized&filter.curriculumId=c2&page=1'
+	);
+	const [subject] = filtered.subjects;
+	const query = teacherFilters.teacherSubjectRosterQuery(
+		subject.id,
+		filtered.status,
+		filtered.filters.curriculumId
+	);
+	const roster = f.teacherStudents('fixture-teacher', Role.TEACHER, `?${query}`);
+	assert.equal(roster.total, subject.studentCount);
+	assert.equal(roster.search, '');
+	assert.equal(roster.status, 'not-finalized');
+	assert.deepEqual(roster.filters, { curriculumId: 'c2', subjectId: 's0' });
+	assert.deepEqual(
+		roster.students.map((entry) => entry.name),
+		['Other Student']
+	);
+	assert.equal(f.teacherStudents('fixture-teacher', Role.TEACHER, '?filter.subjectId=s1').total, 0);
+	assert.deepEqual(f.teacherStudents('other-teacher', Role.TEACHER).filterOptions.subjectId, [
+		{ value: 's1', label: 'S1 · Subject 1' }
+	]);
+	assert.deepEqual(f.teacherSubjects('other-teacher', Role.TEACHER).filterOptions.curriculumId, [
+		{ value: 'c', label: 'BSIS · Curriculum' }
+	]);
+	f.sqlite.exec("UPDATE enrollment SET status = 'dropped' WHERE id = 'private'");
+	assert.equal(counts('fixture-teacher').S0, 1);
+	assert.throws(() => f.teacherSubjects('u', Role.STUDENT), { status: 403 });
+	assert.throws(() => f.teacherSubjects('u', null), { status: 401 });
+});
+
+test('teacher students search and filter the deduplicated current roster only', (t) => {
+	const f = fixture(t);
+	f.sqlite.exec(`
+		INSERT INTO user(id,name,first_name,last_name,email,role)
+		VALUES ('other-teacher','Other Teacher','Other','Teacher','other-teacher@example.invalid','teacher');
+		INSERT INTO program(id,code,name) VALUES ('p2','BSIT','Information Technology');
+		INSERT INTO curriculum(id,program_code,name) VALUES ('c2','BSIT','Second curriculum');
+		UPDATE enrollment SET curriculum_id = 'c2', finalized_grades = 0, semester = 2, school_year_start = 2027 WHERE id = 'private';
+		INSERT INTO student(id,user_id,birth_date,sex) VALUES ('MA-003','empty','2000-01-01','female');
+		INSERT INTO enrollment (id,student_id,curriculum_id,section,school_year_start,semester,year_level,status)
+		VALUES ('outside','MA-003','c2','X',2027,1,1,'enrolled');
+		UPDATE student SET enrollment_id = 'outside' WHERE user_id = 'empty';
+		INSERT INTO enrollment_subject(id,enrollment_id,subject_id,teacher_id,source,subject_code,subject_name,units)
+		VALUES ('outside-subject','outside','s2','other-teacher','extra','S2','Subject 2',3),
+			('historical-subject','newer','s2','other-teacher','extra','S2','Subject 2',3);
+	`);
+	const list = (query = '', id = 'fixture-teacher') => f.teacherStudents(id, Role.TEACHER, query);
+	const names = (query, id) => list(query, id).students.map(({ name }) => name);
+	assert.equal(list().total, 2);
+	assert.deepEqual(names(), ['Maria Cruz', 'Other Student']);
+	assert.deepEqual(names('?q=maria'), ['Maria Cruz']);
+	assert.deepEqual(names('?q=other@example.com'), ['Other Student']);
+	assert.deepEqual(names('?q=new@example.com'), []);
+	for (const query of [
+		'?status=finalized',
+		'?filter.curriculumId=c',
+		'?filter.programCode=BSIS',
+		'?filter.yearLevel=2',
+		'?filter.schoolYearStart=2026',
+		'?filter.semester=1',
+		'?filter.section=B'
+	])
+		assert.deepEqual(names(query), ['Maria Cruz']);
+	assert.deepEqual(names('?status=not-finalized&filter.curriculumId=c2&filter.section=Z'), [
+		'Other Student'
+	]);
+	assert.deepEqual(names('?status=finalized&filter.programCode=BSIT'), []);
+	assert.deepEqual(names('', 'other-teacher'), ['New Student']);
+	assert.deepEqual(list().filterOptions.section, ['B', 'Z']);
+	assert.throws(() => f.teacherStudents('u', Role.STUDENT), { status: 403 });
+	assert.throws(() => f.teacherStudents('u', null), { status: 401 });
+	f.sqlite.exec("UPDATE enrollment SET status = 'dropped' WHERE id = 'private'");
+	assert.deepEqual(names(), ['Maria Cruz']);
+});
+
+test('teacher grades expose only assigned subject grades from the selected student’s current enrollment', (t) => {
+	const f = fixture(t, false);
+	f.sqlite.exec(`
+		INSERT INTO user(id,name,first_name,last_name,email,role)
+		VALUES ('other-teacher','Other Teacher','Other','Teacher','other-teacher@example.invalid','teacher');
+		UPDATE enrollment_subject SET teacher_id = 'other-teacher' WHERE id = 'es1';
+		INSERT INTO enrollment_subject(id,enrollment_id,subject_id,teacher_id,source,subject_code,subject_name,units,grade)
+		VALUES ('historical-grade','newer','s1','fixture-teacher','extra','HIST','Historical subject',3,5);
+	`);
+	const grades = f.teacherGrades('fixture-teacher', Role.TEACHER, 'MA-001');
+	assert.deepEqual(grades.student, { name: 'Maria Cruz', id: 'MA-001' });
+	assert.equal(grades.finalizedGrades, false);
+	assert.deepEqual(
+		grades.subjects.map(({ code, grade }) => [code, grade]),
+		[
+			['S0', 1],
+			['S2', 3],
+			['S3', 3.01],
+			['S4', 5],
+			['S5', null]
+		]
+	);
+	assert.deepEqual(f.teacherGrades('other-teacher', Role.TEACHER, 'MA-001').subjects, [
+		{ id: 'es1', code: 'S1', name: 'Published subject 1', grade: 2.99 }
+	]);
+	assert.throws(() => f.teacherGrades('other-teacher', Role.TEACHER, 'MA-002'), { status: 404 });
+	assert.throws(() => f.teacherGrades('fixture-teacher', Role.TEACHER, 'missing'), { status: 404 });
+	assert.throws(() => f.teacherGrades('u', Role.STUDENT, 'MA-001'), { status: 403 });
+	assert.throws(() => f.teacherGrades('u', null, 'MA-001'), { status: 401 });
+	f.sqlite.exec("UPDATE enrollment SET status = 'dropped' WHERE id = 'current'");
+	assert.throws(() => f.teacherGrades('fixture-teacher', Role.TEACHER, 'MA-001'), { status: 404 });
+});
 
 test('dashboard loads only the signed-in current enrollment and applies passing boundaries', async (t) => {
 	const f = fixture(t);
@@ -207,7 +392,7 @@ test('unfinalized grades are hidden from dashboard and history responses and pro
 	const { studentDashboard: data } = await f.load();
 	assert.equal(data.enrollment.finalizedGrades, false);
 	assert.ok(
-		data.subjects.every((subject) => subject.grade === '—' && subject.status === 'Pending')
+		data.subjects.every((subject) => subject.grade === 'Pending' && subject.status === 'Pending')
 	);
 	assert.equal(data.passedCount, null);
 	assert.equal(data.failedCount, 0);
@@ -304,8 +489,8 @@ test('staff totals follow current links and separate setup, completion, dropped 
 		UPDATE enrollment SET status='completed', submitted_clearance=1, meeting_request_sent_at=1000 WHERE id='current';
 		UPDATE enrollment SET status='dropped' WHERE id='private';
 		UPDATE enrollment SET finalized_grades=1 WHERE id='newer';
-		INSERT INTO enrollment_subject (id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade,added_by)
-		VALUES ('historical-concern','newer','s0','extra','S0','Subject',3,5,'u');
+		INSERT INTO enrollment_subject (id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade,added_by, teacher_id)
+		VALUES ('historical-concern','newer','s0','extra','S0','Subject',3,5,'u', 'fixture-teacher');
 	`);
 	let data = f.staff(Role.ADMIN);
 	assert.deepEqual(data.overview, {
@@ -379,7 +564,7 @@ test('student worklist filters match dashboard steps and retain historical follo
 	await compare();
 	assert.equal((await f.students('?filter.worklistStep=Next%20term')).users[0].id, 'u');
 	f.sqlite.exec(
-		"UPDATE enrollment SET status='completed',finalized_grades=1 WHERE id='newer'; INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade) VALUES ('historical','newer','s0','extra','HIST','Historical concern',3,NULL)"
+		"UPDATE enrollment SET status='completed',finalized_grades=1 WHERE id='newer'; INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade, teacher_id) VALUES ('historical','newer','s0','extra','HIST','Historical concern',3,NULL, 'fixture-teacher')"
 	);
 	await compare();
 	assert.equal((await f.students('?filter.worklistStep=Follow-ups')).users[0].id, 'u');
@@ -468,10 +653,43 @@ test('staff activity groups six Manila calendar months, including dropped events
 	assert.deepEqual(data.recentEnrollments, []);
 });
 
-test('teacher dashboard loads without student or staff data', async (t) => {
+test('teacher dashboard summarizes only current assignments and prioritizes missing grades', async (t) => {
+	const f = fixture(t, false);
+	f.sqlite.exec(`
+		INSERT INTO user(id,name,first_name,last_name,email,role)
+		VALUES ('other-teacher','Other Teacher','Other','Teacher','other-teacher@example.invalid','teacher');
+		UPDATE enrollment SET finalized_grades = 0 WHERE id = 'private';
+		UPDATE enrollment_subject SET teacher_id = 'other-teacher', grade = NULL WHERE id = 'es4';
+		INSERT INTO enrollment_subject(id,enrollment_id,subject_id,teacher_id,source,subject_code,subject_name,units)
+		VALUES ('historical-s0','newer','s0','fixture-teacher','extra','S0','Subject 0',3);
+	`);
+	const { teacherDashboard } = await f.load('fixture-teacher', Role.TEACHER);
+	assert.deepEqual(teacherDashboard, {
+		students: 2,
+		subjects: 5,
+		missingGrades: 1,
+		studentsMissingGrades: 1,
+		awaitingFinalization: 1,
+		studentsNeedingGrades: [
+			{ studentId: 'MA-001', name: 'Maria Cruz', section: 'B', missingGrades: 1 }
+		]
+	});
+	f.sqlite.exec("UPDATE enrollment SET finalized_grades = 1 WHERE id = 'current'");
+	assert.equal((await f.load('fixture-teacher', Role.TEACHER)).teacherDashboard.missingGrades, 0);
+});
+
+test('teacher dashboard shows an empty roster without student or staff data', async (t) => {
 	const f = fixture(t);
 	assert.deepEqual(await f.load('u', Role.TEACHER), {
 		teacherName: 'Maria Cruz',
+		teacherDashboard: {
+			students: 0,
+			subjects: 0,
+			missingGrades: 0,
+			studentsMissingGrades: 0,
+			awaitingFinalization: 0,
+			studentsNeedingGrades: []
+		},
 		studentDashboard: null,
 		staffDashboard: null
 	});

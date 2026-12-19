@@ -41,7 +41,7 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 			export async function sendEnrollmentMeetingRequest(){return {success:true,meetingRequestSentAt:new Date()};}
 			export async function verifyEnrollmentClearance(){return {success:true,submittedClearance:true};}
 			export async function finalizeEnrollmentGrades(data){window.finalizeCalls.push(data);if(window.failFinalize)throw new HandledHttpError({status:409,message:'Grades or subjects have changed. Reload before finalizing.'});if(window.deferFinalize)await new Promise(resolve=>window.finishFinalize=resolve);return {success:true,finalizedGrades:true,notificationSent:true};}
-			export async function updateEnrollmentGrades(data){window.gradeCalls.push(data);if(window.failGrades)throw new HandledHttpError({status:409,message:'Grades have changed since this page was loaded. Refresh before saving again.'});if(window.deferGrades)await new Promise(resolve=>window.finishGrades=resolve);return {success:true,grades:data.grades.map(({id,grade})=>({id,grade}))};}`,
+			export async function updateEnrollmentGrades(data){window.gradeCalls.push(data);if(window.failGrades)throw new HandledHttpError({status:409,message:'Grades have changed since this page was loaded. Refresh before saving again.'});if(window.deferGrades)await new Promise(resolve=>window.finishGrades=resolve);window.applyTeacherGrades(data);return {success:true,revision:data.revision+1,grades:data.grades.map(({id,grade})=>({id,grade}))};}`,
 		'Harness.svelte': `<script>
 			import Topbar from '${sourcePath('src/lib/components/Topbar/Topbar.svelte')}';
 			import {load as loadMetadata} from '${sourcePath('src/routes/user/+layout.ts')}';
@@ -50,6 +50,7 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 			import Student from '${sourcePath('src/routes/user/students/[userId]/+page.svelte')}';
 			import MyEnrollment from '${sourcePath('src/routes/user/enrollment/+page.svelte')}';
 			import EnrollmentDetails from '${sourcePath('src/routes/user/students/EnrollmentDetails.svelte')}';
+			import TeacherGrades from '${sourcePath('src/routes/user/teacher/students/[studentId]/grades/+page.svelte')}';
 			import Registrars from '${sourcePath('src/routes/user/registrars/+page.svelte')}';
 			import Students from '${sourcePath('src/routes/user/students/+page.svelte')}';
 			let mode=$state('enroll');let revision=$state(0);window.show=(value)=>mode=value;
@@ -61,19 +62,22 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 			const program={id:'p',code:'BSIS',name:'Information Systems',isActive:true};
 			const applicant={id:'a',applicationId:'MA-202610-000001',name:'Test Student',userId:null,programCode:'BSIS',program,yearLevel:1,dateApplied:new Date(),email:'stored@example.com',contactNumber:'09123456789',address:'Bulacan',hasBirthCertificate:true,hasForm138:true,hasGoodMoral:true,hasPicture:true,createdAt:new Date(),updatedAt:new Date()};
 			const curriculum={id:'c',name:'2026 Curriculum',programCode:'BSIS',program,yearLevels:2,semesters:2,publishedAt:new Date(),archivedAt:null,isActive:true};
-			const entries=[{id:'cs1',subjectId:'s1',subjectCode:'SNAP101',subjectName:'Published Introduction',yearLevel:1,semester:1,units:3},{id:'cs2',subjectId:'s2',subjectCode:'SNAP102',subjectName:'Published Programming',yearLevel:1,semester:2,units:4},{id:'cs3',subjectId:'s3',subjectCode:'SNAP201',subjectName:'Published Databases',yearLevel:2,semester:1,units:2}];
+			const entries=[{id:'cs1',teacherId:'teacher',subjectId:'s1',subjectCode:'SNAP101',subjectName:'Published Introduction',yearLevel:1,semester:1,units:3},{id:'cs2',teacherId:'teacher',subjectId:'s2',subjectCode:'SNAP102',subjectName:'Published Programming',yearLevel:1,semester:2,units:4},{id:'cs3',teacherId:'teacher',subjectId:'s3',subjectCode:'SNAP201',subjectName:'Published Databases',yearLevel:2,semester:1,units:2}];
 			const subjects=[{id:'s1',code:'LIVE101',name:'Changed Introduction',isActive:true},{id:'s2',code:'LIVE102',name:'Other term',isActive:true},{id:'s3',code:'LIVE201',name:'Databases',isActive:true},{id:'s4',code:'EXTRA',name:'Extra subject',isActive:true}];
-			const current={id:'current',revision:0,studentId:'MA-202610-000001',curriculumId:'c',curriculum,section:'B',schoolYearStart:2025,semester:1,yearLevel:2,status:'enrolled',finalizedGrades:false,enrolledAt:new Date(),subjects:[{id:'es1',subjectCode:'SNAP201',subjectName:'Published Databases',source:'curriculum',units:0.5,grade:null},{id:'es2',subjectCode:'LIVE101',subjectName:'Changed Introduction',source:'extra',units:1.25,grade:1.25}]};
+			let current=$state({id:'current',revision:0,studentId:'MA-202610-000001',curriculumId:'c',curriculum,section:'B',schoolYearStart:2025,semester:1,yearLevel:2,status:'enrolled',finalizedGrades:false,enrolledAt:new Date(),subjects:[{id:'es1',subjectCode:'SNAP201',subjectName:'Published Databases',source:'curriculum',units:0.5,grade:null},{id:'es2',subjectCode:'LIVE101',subjectName:'Changed Introduction',source:'extra',units:1.25,grade:1.25}]});
+			window.applyTeacherGrades=(payload)=>{for(const edit of payload.grades) current.subjects.find(row=>row.id===edit.id).grade=edit.grade;current.revision++;};
 			const historical={...current,curriculumId:'old-curriculum',curriculum:{...curriculum,id:'old-curriculum',programCode:'BSIT',program:{...program,id:'it',code:'BSIT',name:'Information Technology'}},id:'old',schoolYearStart:2024,semester:2,yearLevel:1,section:'A',status:'withdrawn',subjects:[{id:'old-subject',subjectCode:'OLD101',subjectName:'Historical subject',source:'curriculum',units:1.5,grade:null}]};
 			const student={id:'u',name:applicant.name,email:applicant.email,image:null,emailVerified:false,setupComplete:false,banned:false,banReason:null,createdAt:new Date(),updatedAt:new Date(),applicant,studentData:{studentId:'MA-202610-000001',contactNumber:applicant.contactNumber,address:applicant.address,currentEnrollmentId:'current',currentEnrollment:current,enrollments:[current,historical]}};
 		</script>
 		<Topbar pageTitle={metadata.pageTitle} pageDescription={metadata.pageDescription} backHref={metadata.backHref} />
 		{#key mode+revision}
-			{#if mode==='enroll'}<Editor data={{student:{...applicant,studentId:applicant.applicationId,userId:'u',currentEnrollmentId:null,semester:1},program,curriculum,entries,subjects,prerequisites:{requirements:[],attempts:[]},schoolYearStart:2026}} />
+			{#if mode==='enroll'}<Editor data={{student:{...applicant,studentId:applicant.applicationId,userId:'u',currentEnrollmentId:null,semester:1},program,curriculum,entries,subjects,teachers:[{id:'teacher',name:'Test Teacher',email:'teacher@example.com'}],prerequisites:{requirements:[],attempts:[]},schoolYearStart:2026}} />
 			{:else if mode==='student'}<Student data={{student}} />
-			{:else if mode==='my-enrollment'}<MyEnrollment data={{record:{studentId:student.studentData.studentId,currentEnrollmentId:'current',enrollments:[{...current,finalizedGrades:true},historical]}}} />
+			{:else if mode==='my-enrollment'}<MyEnrollment data={{record:{studentId:student.studentData.studentId,currentEnrollmentId:'current',enrollments:[{...current,finalizedGrades:true,subjects:current.subjects.map(row=>row.id==='es1'?{...row,grade:null}:row)},historical]}}} />
+			{:else if mode==='my-enrollment-pending'}<MyEnrollment data={{record:{studentId:student.studentData.studentId,currentEnrollmentId:'current',enrollments:[current]}}} />
 			{:else if mode==='my-enrollment-empty'}<MyEnrollment data={{record:null}} />
-			{:else if mode==='student-inc'}<Student data={{student:{...student,studentData:{...student.studentData,enrollments:[{...current,finalizedGrades:true},historical]}}}} />
+			{:else if mode==='student-inc'}<Student data={{student:{...student,studentData:{...student.studentData,enrollments:[{...current,finalizedGrades:true,subjects:current.subjects.map(row=>row.id==='es1'?{...row,grade:null}:row)},historical]}}}} />
+			{:else if mode==='teacher-grades'}<TeacherGrades data={{student:{name:student.name,id:student.studentData.studentId},reference:{userId:'u',enrollmentId:current.id,revision:current.revision},finalizedGrades:false,subjects:[{id:'es1',code:'SNAP201',name:'Published Databases',grade:current.subjects[0].grade}]}} />
 			{:else if mode==='grade-pending-account'}<EnrollmentDetails data={{audit:[],canCorrect:false,canVoid:false,canReopen:false,student:{id:'u',name:student.name,email:student.email,studentId:student.studentData.studentId,setupComplete:false},enrollment:current,isCurrent:true,gradeLockReason:'The student must complete account setup before grades can be edited or finalized.',canEdit:false,canEditFinalized:false,canFinalize:false}} />
 			{:else if mode==='grade-finalized'}<EnrollmentDetails data={{audit:[],canCorrect:false,canVoid:false,canReopen:false,student:{id:'u',name:student.name,email:student.email,studentId:student.studentData.studentId,setupComplete:true},enrollment:{...current,finalizedGrades:true,subjects:current.subjects},isCurrent:true,gradeLockReason:'Grades are finalized. An administrator must reopen this enrollment before making corrections.',canEdit:false,canEditFinalized:false,canFinalize:false}} />
 			{:else if mode==='grade-empty'}<EnrollmentDetails data={{audit:[],canCorrect:false,canVoid:false,canReopen:false,student:{id:'u',name:student.name,email:student.email,studentId:student.studentData.studentId,setupComplete:true},enrollment:{...current,subjects:[]},isCurrent:true,gradeLockReason:null,canEdit:true,canEditFinalized:false,canFinalize:true}} />
@@ -264,8 +268,8 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 		).toBeVisible();
 		await expect(page.getByText('Historical subject', { exact: true })).toBeVisible();
 		await expect(page.getByRole('columnheader', { name: 'Grade', exact: true })).toHaveCount(2);
-		await expect(page.getByRole('cell', { name: '-', exact: true })).toHaveCount(2);
-		await expect(page.getByRole('cell', { name: '1.25', exact: true })).toHaveCount(2);
+		await expect(page.getByRole('cell', { name: 'Pending', exact: true })).toHaveCount(3);
+		await expect(page.getByRole('cell', { name: '1.25', exact: true })).toHaveCount(1);
 		assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
 		await page.setViewportSize({ width: 1360, height: 960 });
 		await page.screenshot({ path: path.resolve('.tmp/student-page-desktop.png'), fullPage: true });
@@ -334,7 +338,7 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 		await page.evaluate(() => window.show('grade-empty'));
 		await expect(page.getByText('Semester GWA: Not available', { exact: true })).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Finalize grades', exact: true })).toBeDisabled();
-		await expect(page.getByRole('button', { name: 'Edit grades', exact: true })).toBeDisabled();
+		await expect(page.getByRole('spinbutton')).toHaveCount(0);
 		await page.evaluate(() => window.show('grade-finalized'));
 		await expect(
 			page.getByText(
@@ -354,28 +358,16 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 			page.getByRole('heading', { name: 'ENROLLMENT DETAILS', exact: true })
 		).toBeVisible();
 		await expect(page.getByRole('spinbutton')).toHaveCount(0);
-		await page.getByRole('button', { name: 'Edit grades', exact: true }).click();
+		await expect(page.getByRole('button', { name: 'Save grades', exact: true })).toHaveCount(0);
+		await page.evaluate(() => window.show('teacher-grades'));
 		const firstGrade = page.getByLabel('Grade for SNAP201', { exact: true });
-		const secondGrade = page.getByLabel('Grade for LIVE101', { exact: true });
+		await expect(page.getByRole('spinbutton')).toHaveCount(1);
 		await expect(page.getByRole('button', { name: 'Save grades', exact: true })).toBeDisabled();
 		await firstGrade.fill('5.5');
 		await page.getByRole('button', { name: 'Save grades', exact: true }).click();
 		assert.equal(await firstGrade.evaluate((input) => input.validity.valid), false);
 		assert.deepEqual(await page.evaluate(() => window.gradeCalls), []);
 		await firstGrade.fill('2.25');
-		await page.evaluate(() => (window.confirm = false));
-		await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-		await expect(firstGrade).toHaveValue('2.25');
-		await page.getByRole('button', { name: 'Back', exact: true }).click();
-		await expect(firstGrade).toBeVisible();
-		await page.evaluate(() => (window.confirm = true));
-		await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-		await expect(page.getByRole('spinbutton')).toHaveCount(0);
-		await page.getByRole('button', { name: 'Edit grades', exact: true }).click();
-		await expect(firstGrade).toHaveValue('');
-		await firstGrade.fill('2.25');
-		await secondGrade.fill('');
-		await expect(page.getByText('Semester GWA: 1.25', { exact: true })).toBeVisible();
 		await page.evaluate(() => (window.failGrades = true));
 		await page.getByRole('button', { name: 'Save grades', exact: true }).click();
 		await expect(page.getByRole('alert')).toContainText('Grades have changed');
@@ -385,58 +377,43 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 			window.deferGrades = true;
 		});
 		await page.getByRole('button', { name: 'Save grades', exact: true }).click();
-		await expect(page.getByRole('button', { name: 'Saving...', exact: true })).toBeDisabled();
 		await expect(firstGrade).toBeDisabled();
-		await page
-			.locator('form')
-			.evaluate((form) =>
-				form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-			);
-		assert.equal(await page.evaluate(() => window.gradeCalls.length), 2);
 		assert.deepEqual(await page.evaluate(() => window.gradeCalls[1]), {
 			userId: 'u',
 			enrollmentId: 'current',
 			revision: 0,
-			grades: [
-				{ id: 'es1', grade: 2.25, originalGrade: null },
-				{ id: 'es2', grade: null, originalGrade: 1.25 }
-			]
+			grades: [{ id: 'es1', grade: 2.25, originalGrade: null }]
 		});
-		await page.evaluate(() => window.finishGrades());
-		await expect(page.getByRole('status')).toHaveText('Grades saved successfully.');
-		await expect(page.getByText('Semester GWA: 2.25', { exact: true })).toBeVisible();
-		await expect(page.getByRole('cell', { name: '2.25', exact: true })).toBeVisible();
-		await expect(page.getByRole('cell', { name: 'No grade', exact: true })).toBeVisible();
-		await page.setViewportSize({ width: 1360, height: 960 });
-		await page.screenshot({
-			path: path.resolve('.tmp/enrollment-grades-desktop.png'),
-			fullPage: true
+		await page.evaluate(() => {
+			window.deferGrades = false;
+			window.finishGrades();
 		});
-		await page.setViewportSize({ width: 390, height: 844 });
-		await page.getByRole('button', { name: 'Edit grades', exact: true }).click();
+		await expect(page.getByRole('status')).toHaveText('Grades saved.');
+		await firstGrade.fill('2.50');
+		await page.getByRole('button', { name: 'Save grades', exact: true }).click();
 		await expect(page.getByRole('button', { name: 'Save grades', exact: true })).toBeDisabled();
-		assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-		await page.screenshot({
-			path: path.resolve('.tmp/enrollment-grades-mobile.png'),
-			fullPage: true
-		});
-		await page.evaluate(() => (window.deferGrades = false));
-		await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+		await page.evaluate(() => window.show('grade-current'));
+		await expect(page.getByRole('cell', { name: '2.50', exact: true })).toBeVisible();
+		await expect(page.getByRole('spinbutton')).toHaveCount(0);
+		await page.evaluate(() => window.show('my-enrollment-pending'));
+		await expect(page.getByRole('cell', { name: 'Pending', exact: true })).toHaveCount(2);
+		await expect(page.getByRole('cell', { name: '2.50', exact: true })).toHaveCount(0);
+		await page.evaluate(() => window.show('grade-current'));
 		await page.evaluate(() => (window.confirm = false));
 		await page.getByRole('button', { name: 'Finalize grades', exact: true }).click();
 		await expect(page.getByText('Grades finalized', { exact: true })).toHaveCount(0);
 		assert.equal(await page.evaluate(() => window.finalizeCalls.length), 0);
 		assert.match(
 			await page.evaluate(() => window.questions.at(-1).message),
-			/1 subject has no grade and will be marked as INC \(Incomplete\)/
+			/Finalize all 2 subject grades/
 		);
 		assert.equal(await page.evaluate(() => window.questions.at(-1).warning), true);
 		await page.evaluate(() => (window.confirm = true));
 		await page.getByRole('button', { name: 'Finalize grades', exact: true }).click();
-		await expect(page.getByRole('cell', { name: 'INC (Incomplete)', exact: true })).toBeVisible();
+		await expect(page.getByRole('cell', { name: '2.50', exact: true })).toBeVisible();
 		assert.deepEqual(await page.evaluate(() => window.finalizeCalls.at(-1).grades), [
-			{ id: 'es1', grade: 2.25 },
-			{ id: 'es2', grade: null }
+			{ id: 'es1', grade: 2.5 },
+			{ id: 'es2', grade: 1.25 }
 		]);
 		await expect(page.getByText('Grades finalized', { exact: true })).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Edit grades', exact: true })).toHaveCount(0);
@@ -446,7 +423,7 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 		await expect(page.getByRole('heading', { name: 'STUDENT DETAILS', exact: true })).toBeVisible();
 		assert.equal(await page.evaluate(() => window.navigation.at(-1)), '/portal/user/students/u');
 		await page.evaluate(() => window.show('grade-past'));
-		await expect(page.getByText('This enrollment is read-only.', { exact: false })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Finalize grades', exact: true })).toHaveCount(0);
 		await expect(page.getByRole('button', { name: 'Edit grades', exact: true })).toHaveCount(0);
 		await expect(page.getByRole('spinbutton')).toHaveCount(0);
 		await page.evaluate(() => {
@@ -457,16 +434,9 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 		await expect(page.getByText('Historical enrollment', { exact: true })).toBeVisible();
 		await expect(page.getByText('Current enrollment', { exact: true })).toHaveCount(0);
 		await expect(page.getByRole('button', { name: 'Finalize grades', exact: true })).toBeEnabled();
-		await page.getByRole('button', { name: 'Edit grades', exact: true }).click();
-		await page.getByLabel('Grade for OLD101', { exact: true }).fill('1.75');
-		await page.getByRole('button', { name: 'Save grades', exact: true }).click();
-		await expect(page.getByRole('status')).toHaveText('Grades saved successfully.');
-		await expect(page.getByRole('cell', { name: '1.75', exact: true })).toBeVisible();
-		await expect(page.getByText('Historical enrollment', { exact: true })).toBeVisible();
-		assert.equal(await page.evaluate(() => window.gradeCalls.at(-1).enrollmentId), 'old');
 		await page.evaluate(() => (window.confirm = false));
 		await page.getByRole('button', { name: 'Finalize grades', exact: true }).click();
-		await expect(page.getByRole('button', { name: 'Edit grades', exact: true })).toBeEnabled();
+		await expect(page.getByRole('button', { name: 'Finalize grades', exact: true })).toBeEnabled();
 		assert.equal(await page.evaluate(() => window.finalizeCalls.length), 0);
 		assert.equal(await page.evaluate(() => window.questions.at(-1).warning), true);
 		assert.match(
@@ -484,17 +454,17 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 			window.deferFinalize = true;
 		});
 		await page.getByRole('button', { name: 'Finalize grades', exact: true }).click();
-		await expect(page.getByRole('button', { name: 'Finalizing...', exact: true })).toBeDisabled();
-		await expect(page.getByRole('button', { name: 'Edit grades', exact: true })).toBeDisabled();
+		await expect(page.getByRole('button', { name: 'Finalizing?', exact: true })).toBeDisabled();
+		await expect(page.getByRole('spinbutton')).toHaveCount(0);
 		await page
-			.getByRole('button', { name: 'Finalizing...', exact: true })
+			.getByRole('button', { name: 'Finalizing?', exact: true })
 			.evaluate((button) => button.dispatchEvent(new Event('click', { bubbles: true })));
 		assert.equal(await page.evaluate(() => window.finalizeCalls.length), 2);
 		assert.deepEqual(await page.evaluate(() => window.finalizeCalls[1]), {
 			userId: 'u',
 			enrollmentId: 'old',
 			revision: 0,
-			grades: [{ id: 'old-subject', grade: 1.75 }]
+			grades: [{ id: 'old-subject', grade: null }]
 		});
 		await page.evaluate(() => window.finishFinalize());
 		await expect(page.getByRole('status')).toHaveText(

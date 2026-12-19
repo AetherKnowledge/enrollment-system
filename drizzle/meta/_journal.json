@@ -302,6 +302,13 @@
       "when": 1792474072612,
       "tag": "0042_handwriting_providers",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1797645799396,
+      "tag": "0043_subject_teacher_assignments",
+      "breakpoints": true
     }
   ]
 }

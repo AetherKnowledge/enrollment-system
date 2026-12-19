@@ -48,6 +48,7 @@ async function main() {
 	const db = drizzle(sqlite, { schema });
 	let auth: ReturnType<typeof createSeedAuth> | undefined;
 	const getAuth = () => (auth ??= createSeedAuth(db));
+	let teacherId: string | undefined;
 	try {
 		const settings = db
 			.select({ seeded: schema.systemSettings.seeded })
@@ -56,14 +57,15 @@ async function main() {
 			.get();
 		if (teacherEmail && teacherPassword) {
 			const existing = db
-				.select({ role: schema.user.role })
+				.select({ id: schema.user.id, role: schema.user.role })
 				.from(schema.user)
 				.where(eq(schema.user.email, teacherEmail))
 				.get();
 			if (existing && existing.role !== Role.TEACHER)
 				throw new Error('INITIAL_TEACHER_EMAIL already belongs to a non-teacher account.');
-			if (!existing) {
-				await getAuth().api.createUser({
+			teacherId = existing?.id;
+			if (!teacherId) {
+				const createdTeacher = await getAuth().api.createUser({
 					body: {
 						email: teacherEmail,
 						password: teacherPassword,
@@ -72,6 +74,7 @@ async function main() {
 						data: { firstName: 'Seed', middleName: '', lastName: 'Teacher', setupComplete: true }
 					}
 				});
+				teacherId = createdTeacher.user.id;
 				console.log('Created teacher user successfully');
 			}
 		}
@@ -81,7 +84,7 @@ async function main() {
 		}
 
 		db.insert(schema.systemSettings).values({ id: 1 }).onConflictDoNothing().run();
-		const created = seedAcademicData(db);
+		const created = seedAcademicData(db, teacherId);
 		console.log(
 			`Added ${created.programs} programs, ${created.subjects} subjects, ${created.curricula} curricula, and ${created.students} students. No enrollments created.`
 		);

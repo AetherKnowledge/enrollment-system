@@ -19,6 +19,7 @@ import {
 	getOutstandingEnrollmentSubjects
 } from '#lib/server/enrollment.js';
 import { error } from '@sveltejs/kit';
+import { getTeacherOptions } from '#lib/server/teacher-assignments.js';
 import { and, asc, eq, getTableColumns, or } from 'drizzle-orm';
 import { getStudentEnrollment } from './student-enrollment';
 import { canCorrectEnrollment } from './enrollment-corrections';
@@ -149,6 +150,7 @@ export function loadEnrollmentEditor({
 			),
 		plan: context
 			? {
+					teachers: getTeacherOptions(db),
 					prerequisites: getEnrollmentPrerequisites(
 						db,
 						record.student.studentId,

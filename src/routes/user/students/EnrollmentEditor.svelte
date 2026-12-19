@@ -33,7 +33,12 @@
 			Pick<PageData, 'student' | 'schoolYearStart'> &
 			Partial<Pick<PageData, 'gradeConcerns' | 'editing'>>;
 	} = $props();
-	type SubjectRow = { key: string; subjectId: string; units: number | undefined };
+	type SubjectRow = {
+		key: string;
+		subjectId: string;
+		units: number | undefined;
+		teacherId?: string;
+	};
 	let yearLevel = $state(
 		untrack(() => Math.min(data.student.yearLevel ?? 1, data.curriculum.yearLevels))
 	);
@@ -252,7 +257,11 @@
 				schoolYearStart: Number(schoolYearStart),
 				yearLevel,
 				semester,
-				subjects: rows.map((entry) => ({ id: entry.subjectId, units: Number(entry.units) }))
+				subjects: rows.map((entry) => ({
+					id: entry.subjectId,
+					units: Number(entry.units),
+					...(entry.teacherId !== undefined ? { teacherId: entry.teacherId } : {})
+				}))
 			};
 			const result = data.editing
 				? await correctEnrollment({
@@ -502,6 +511,7 @@
 							<thead>
 								<tr>
 									<th>Subject</th>
+									<th>Teacher</th>
 									<th>Source</th>
 									<th>Units</th>
 									{#if correcting}
@@ -513,12 +523,26 @@
 							<tbody>
 								{#each rows as entry, index (entry.key)}
 									{@const matching = termEntries.find((item) => item.subjectId === entry.subjectId)}
+									{@const original = data.editing?.originalSubjects.find(
+										(item) => item.subjectId === entry.subjectId
+									)}
+									{@const defaultTeacherId =
+										original?.teacherId ??
+										data.entries.find((item) => item.subjectId === entry.subjectId)?.teacherId}
+									{@const defaultTeacher = data.teachers?.find(
+										(teacher) => teacher.id === defaultTeacherId
+									)}
 									<tr>
 										<td class="min-w-64">
 											<SearchableSelect
 												id={`enrollment-subject-${entry.key}`}
 												label={`Subject ${index + 1}`}
-												bind:value={entry.subjectId}
+												value={entry.subjectId}
+												onchange={(subjectId) => {
+													if (subjectId === entry.subjectId) return;
+													entry.subjectId = subjectId;
+													entry.teacherId = undefined;
+												}}
 												options={data.subjects.map((item) => {
 													const snapshot = termEntries.find(
 														(subject) => subject.subjectId === item.id
@@ -546,6 +570,30 @@
 													Requires {required.code} — {required.name} ({required.status}).
 												</p>
 											{/each}
+										</td>
+										<td>
+											<select
+												class="select w-56 bg-base-200 select-sm"
+												aria-label={`Teacher for subject ${index + 1}`}
+												value={entry.teacherId ?? (defaultTeacherId ? 'default' : '')}
+												required
+												disabled={!entry.subjectId || busy || saved}
+												onchange={(event) => {
+													const value = event.currentTarget.value;
+													entry.teacherId = value === 'default' ? undefined : value;
+												}}
+											>
+												{#if defaultTeacherId}
+													<option value="default">
+														{original ? 'Saved assignment' : 'Curriculum default'} · {defaultTeacher?.name}
+													</option>
+												{:else}
+													<option value="" disabled>Select a teacher</option>
+												{/if}
+												{#each data.teachers ?? [] as teacher (teacher.id)}
+													<option value={teacher.id}>{teacher.name} ({teacher.email})</option>
+												{/each}
+											</select>
 										</td>
 										<td>
 											{#if entry.subjectId}

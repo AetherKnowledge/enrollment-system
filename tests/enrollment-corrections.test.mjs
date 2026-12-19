@@ -50,9 +50,9 @@ test('corrections enforce every prerequisite using only this student’s earlier
 		INSERT INTO curriculum_prerequisite VALUES ('c2','s3','s1'),('c2','s3','s2');
 		INSERT INTO enrollment(id,student_id,curriculum_id,section,school_year_start,semester,year_level,finalized_grades,status)
 		VALUES ('prior','MA-001','c1','A',2025,2,1,1,'completed');
-		INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade,added_by)
-		VALUES ('prior1','prior','s1','extra','GEN101','General Subject',3,3,'registrar'),
-		('prior2','prior','s2','extra','IS101','Old Program Subject',3,2,'registrar');
+		INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade,added_by, teacher_id)
+		VALUES ('prior1','prior','s1','extra','GEN101','General Subject',3,3,'registrar', 'fixture-teacher'),
+		('prior2','prior','s2','extra','IS101','Old Program Subject',3,2,'registrar', 'fixture-teacher');
 	`);
 	const before = { row: f.row(), subjects: f.subjects(), counts: f.counts() };
 	for (const [grade, finalized, status, year, semester, student] of [
@@ -97,8 +97,8 @@ test('latest earlier attempt controls prerequisites; a passed retake clears a pr
 		INSERT INTO curriculum_prerequisite VALUES ('c2','s3','s1');
 		INSERT INTO enrollment(id,student_id,curriculum_id,section,school_year_start,semester,year_level,finalized_grades,status)
 		VALUES ('early','MA-001','c1','A',2024,2,1,1,'completed'), ('retake','MA-001','c1','A',2025,2,1,1,'completed');
-		INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade,added_by)
-		VALUES ('early1','early','s1','extra','GEN101','General Subject',3,2,'registrar'),('retake1','retake','s1','extra','GEN101','General Subject',3,4,'registrar');
+		INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade,added_by, teacher_id)
+		VALUES ('early1','early','s1','extra','GEN101','General Subject',3,2,'registrar', 'fixture-teacher'),('retake1','retake','s1','extra','GEN101','General Subject',3,4,'registrar', 'fixture-teacher');
 	`);
 	assert.throws(
 		() => f.correctStudentEnrollment(f.db, f.input(), admin, url),
@@ -117,6 +117,10 @@ function fixture(t, proveMigration = false) {
 	const db = drizzle(sqlite, { schema });
 	sqlite.pragma('foreign_keys=OFF');
 	migrate(db, proveMigration ? migrationConfigThrough(t, 29) : { migrationsFolder: 'drizzle' });
+	if (!proveMigration)
+		sqlite.exec(
+			"INSERT INTO user(id,name,first_name,last_name,email,role) VALUES ('fixture-teacher','Fixture Teacher','Fixture','Teacher','fixture-teacher@example.invalid','teacher');"
+		);
 	sqlite.pragma('foreign_keys=ON');
 	for (const [id, name, email, role, first, last] of [
 		['admin', 'Administrator', 'admin@example.com', 'admin', 'Administrator', ''],
@@ -149,15 +153,15 @@ function fixture(t, proveMigration = false) {
 		UPDATE program SET active_curriculum_id='c2' WHERE id='p2';
 		INSERT INTO subject(id,code,name) VALUES
 		('s1','GEN101','General Subject'),('s2','IS101','Old Program Subject'),('s3','ACC101','New Program Subject');
-		INSERT INTO curriculum_subject(id,curriculum_id,subject_id,subject_code,subject_name,units,year_level,semester) VALUES
-		('cs1','c2','s1','GEN101','Published General Subject',3,1,1),
-		('cs3','c2','s3','ACC101','Published Accounting Subject',3,1,1);
+		INSERT INTO curriculum_subject(id,curriculum_id,subject_id,subject_code,subject_name,units,year_level,semester${proveMigration ? '' : ', teacher_id'}) VALUES
+		('cs1','c2','s1','GEN101','Published General Subject',3,1,1${proveMigration ? '' : ", 'fixture-teacher'"}),
+		('cs3','c2','s3','ACC101','Published Accounting Subject',3,1,1${proveMigration ? '' : ", 'fixture-teacher'"});
 		INSERT INTO enrollment(id,student_id,curriculum_id,section,school_year_start,semester,year_level) VALUES
 		('current','MA-001','c1','A',2026,1,1);
 		UPDATE student SET enrollment_id='current' WHERE id='MA-001';
-		INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade,added_by) VALUES
-		('attempt1','current','s1','extra','GEN101','General Subject',3,2,'registrar'),
-		('attempt2','current','s2','extra','IS101','Old Program Subject',3,4,'registrar');
+		INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade,added_by${proveMigration ? '' : ', teacher_id'}) VALUES
+		('attempt1','current','s1','extra','GEN101','General Subject',3,2,'registrar'${proveMigration ? '' : ", 'fixture-teacher'"}),
+		('attempt2','current','s2','extra','IS101','Old Program Subject',3,4,'registrar'${proveMigration ? '' : ", 'fixture-teacher'"});
 	`);
 	if (proveMigration) {
 		// Legacy enrollments may have no recorded date; preserve this value too.
@@ -225,6 +229,10 @@ function fixture(t, proveMigration = false) {
 		'#lib/documents.js': load('src/lib/documents.ts'),
 		'./notifications': load('src/lib/server/notifications.ts', dependencies)
 	});
+	dependencies['#lib/server/teacher-assignments.js'] = load(
+		'src/lib/server/teacher-assignments.ts',
+		dependencies
+	);
 	const enrollment = load('src/lib/server/enrollment.ts', dependencies);
 	const guards = load('src/lib/server/student-enrollment.ts', dependencies);
 	const actions = load('src/lib/server/enrollment-corrections.ts', {
@@ -248,7 +256,7 @@ function fixture(t, proveMigration = false) {
 		section: 'B',
 		subjects: [
 			{ id: 's1', units: 4.5 },
-			{ id: 's2', units: 2 },
+			{ id: 's2', units: 2, teacherId: 'fixture-teacher' },
 			{ id: 's3', units: 3 }
 		],
 		...overrides
@@ -284,15 +292,22 @@ function fixture(t, proveMigration = false) {
 
 test('program correction preserves matching attempt IDs, grades and attribution while accepting custom units', (t) => {
 	const f = fixture(t);
+	f.sqlite.exec(`
+		INSERT INTO user(id,name,first_name,last_name,email,role) VALUES
+			('override-teacher','Override Teacher','Override','Teacher','override@example.invalid','teacher');
+		UPDATE enrollment_subject SET teacher_id = 'override-teacher' WHERE id = 'attempt1';
+	`);
 	const result = f.correctStudentEnrollment(f.db, f.input(), registrar, url);
 	const kept = f.subjects().find((subject) => subject.subject_id === 's1');
 	assert.equal(kept.id, 'attempt1');
 	assert.equal(kept.grade, 2);
 	assert.equal(kept.added_by, 'registrar');
 	assert.equal(kept.units, 4.5);
+	assert.equal(kept.teacher_id, 'override-teacher');
 	assert.equal(kept.subject_name, 'Published General Subject');
 	assert.equal(kept.source, 'curriculum');
 	const added = f.subjects().find((subject) => subject.subject_id === 's3');
+	assert.equal(added.teacher_id, 'fixture-teacher');
 	assert.equal(added.grade, null);
 	assert.equal(added.added_by, registrar.id);
 	assert.equal(f.row().curriculum_id, 'c2');
@@ -542,7 +557,7 @@ test('voiding preserves evidence, restores previous current enrollment or null, 
 			}
 		);
 		assert.equal(
-			f.guards.canEditEnrollmentGrades(
+			f.guards.canFinalizeEnrollmentGrades(
 				'admin',
 				f.guards.getStudentEnrollment(f.db, 'student', 'current')
 			),

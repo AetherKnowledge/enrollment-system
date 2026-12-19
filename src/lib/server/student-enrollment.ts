@@ -10,13 +10,13 @@ export function getEnrollmentGradeLockReason(record: StudentEnrollmentRecord) {
 	if (record.enrollment.status === 'dropped' || record.enrollment.status === 'voided')
 		return 'Dropped or voided enrollments cannot be edited or finalized.';
 	if (!record.user.setupComplete)
-		return 'The student must complete account setup before grades can be edited or finalized.';
+		return 'The student must complete account setup before grades can be finalized.';
 	if (record.enrollment.finalizedGrades)
 		return 'Grades are finalized. An administrator must reopen this enrollment before making corrections.';
 	return null;
 }
 
-export function canEditEnrollmentGrades(
+export function canFinalizeEnrollmentGrades(
 	role: string | null | undefined,
 	record: StudentEnrollmentRecord
 ) {
@@ -25,13 +25,6 @@ export function canEditEnrollmentGrades(
 		(role === Role.ADMIN ||
 			(role === Role.REGISTRAR && record.student.currentEnrollmentId === record.enrollment.id))
 	);
-}
-
-export function canFinalizeEnrollmentGrades(
-	role: string | null | undefined,
-	record: StudentEnrollmentRecord
-) {
-	return !record.enrollment.finalizedGrades && canEditEnrollmentGrades(role, record);
 }
 
 export function canDropEnrollment(
@@ -96,6 +89,7 @@ export async function getStudentEnrollmentHistory(userId: string) {
 							units: true,
 							grade: true
 						},
+						with: { teacher: { columns: { name: true } } },
 						orderBy: (entry, { asc }) => [asc(entry.subjectCode), asc(entry.id)]
 					}
 				}

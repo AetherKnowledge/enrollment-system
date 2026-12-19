@@ -133,7 +133,14 @@ test('staff delete only unfinished students without enrollment history and clean
 			})
 			.run();
 		await f.deleteStudent({ userId: created.userId });
-		assert.equal(f.db.select().from(schema.user).all().length, 1);
+		assert.equal(
+			f.db
+				.select()
+				.from(schema.user)
+				.all()
+				.filter((user) => user.id !== 'fixture-teacher').length,
+			1
+		);
 		for (const table of [
 			schema.studentData,
 			schema.account,
@@ -185,13 +192,16 @@ function fixture(t) {
 	t.after(() => sqlite.close());
 	const db = drizzle(sqlite, { schema });
 	migrate(db, { migrationsFolder: 'drizzle' });
+	sqlite.exec(
+		"INSERT INTO user(id,name,first_name,last_name,email,role) VALUES ('fixture-teacher','Fixture Teacher','Fixture','Teacher','fixture-teacher@example.invalid','teacher');"
+	);
 	sqlite.pragma('foreign_keys = ON');
 	sqlite.exec(`INSERT INTO user(id,name,first_name,last_name,email,role) VALUES ('caller','Registrar','Test','Registrar','staff@example.com','registrar');
  INSERT INTO program(id,code,name) VALUES('p','BSIS','Information Systems');
  INSERT INTO curriculum(id,program_code,name,published_at,year_levels,semesters) VALUES('c','BSIS','Published Curriculum',1000,4,2);
  UPDATE program SET active_curriculum_id='c';
  INSERT INTO subject(id,code,name) VALUES('s1','IS101','Introduction'),('s2','IS201','Programming');
- INSERT INTO curriculum_subject(id,curriculum_id,subject_id,subject_code,subject_name,year_level,semester,units) VALUES('cs1','c','s1','IS101','Introduction',1,1,3),('cs2','c','s2','IS201','Programming',2,2,4);`);
+ INSERT INTO curriculum_subject(id,curriculum_id,subject_id,subject_code,subject_name,year_level,semester,units, teacher_id) VALUES('cs1','c','s1','IS101','Introduction',1,1,3, 'fixture-teacher'),('cs2','c','s2','IS201','Programming',2,2,4, 'fixture-teacher');`);
 	const state = { role: Role.REGISTRAR, creates: 0, emails: 0, mailFail: false, authFail: false };
 	state.meetingEmails = [];
 	state.enrollmentEmails = [];
@@ -262,7 +272,9 @@ function fixture(t) {
 		'$app/server': {
 			getRequestEvent: () => ({
 				locals: {
-					user: state.role ? { id: 'caller', role: state.role } : null,
+					user: state.role
+						? { id: state.role === Role.TEACHER ? 'fixture-teacher' : 'caller', role: state.role }
+						: null,
 					session: state.role ? {} : null
 				},
 				request: { headers: new Headers() }
@@ -276,6 +288,7 @@ function fixture(t) {
 		'#lib/documents.js': load('src/lib/documents.ts'),
 		'./notifications': deps['#lib/server/notifications.js']
 	});
+	deps['#lib/server/teacher-assignments.js'] = load('src/lib/server/teacher-assignments.ts', deps);
 	deps['#lib/server/enrollment.js'] = load('src/lib/server/enrollment.ts', deps);
 	deps['#lib/server/student-enrollment.js'] = load('src/lib/server/student-enrollment.ts', deps);
 	const core = load('src/lib/clearance/clearance.ts');
@@ -338,7 +351,12 @@ function fixture(t) {
 				{ id: 's1', units: 2.5 },
 				{ id: 's2', units: 4 }
 			],
-			...overrides
+			...overrides,
+			...(overrides.subjects && {
+				subjects: overrides.subjects.map((entry) =>
+					['s1', 's2'].includes(entry.id) ? entry : { teacherId: 'fixture-teacher', ...entry }
+				)
+			})
 		})
 	};
 }
@@ -377,6 +395,61 @@ test('staff create a student without enrollment or academic columns, then enroll
 			['curriculum', 2.5],
 			['extra', 4]
 		]
+	);
+	assert.deepEqual(f.sqlite.pragma('foreign_key_check'), []);
+});
+
+test('enrollment requires a teacher and stores the curriculum default or a valid override', async (t) => {
+	const f = fixture(t);
+	f.sqlite.exec(`
+		INSERT INTO user(id, name, first_name, last_name, email, role) VALUES
+			('default-teacher', 'Default Teacher', 'Default', 'Teacher', 'default@example.com', 'teacher'),
+			('override-teacher', 'Override Teacher', 'Override', 'Teacher', 'override@example.com', 'teacher');
+		UPDATE curriculum_subject SET teacher_id = 'default-teacher' WHERE id = 'cs1';
+		INSERT INTO subject(id,code,name) VALUES('extra','EXTRA','Extra subject');
+	`);
+	const assignments = [undefined, 'override-teacher'];
+	for (const [index, teacherId] of assignments.entries()) {
+		const student = await f.createStudent({
+			...personal,
+			email: `assigned-${index}@example.com`,
+			birthDate: '2000-02-29',
+			sex: 'female'
+		});
+		await assert.rejects(
+			f.enrollStudent(
+				f.input(student, {
+					subjects: [{ id: 's1', units: 3, teacherId: 'caller' }]
+				})
+			),
+			status(400)
+		);
+		await assert.rejects(
+			f.enrollStudent({ ...f.input(student), subjects: [{ id: 'extra', units: 3 }] }),
+			status(400)
+		);
+		const result = await f.enrollStudent(
+			f.input(student, { subjects: [{ id: 's1', units: 3, teacherId }] })
+		);
+		assert.equal(
+			f.sqlite
+				.prepare('SELECT teacher_id FROM enrollment_subject WHERE enrollment_id = ?')
+				.get(result.enrollmentId).teacher_id,
+			teacherId === undefined ? 'default-teacher' : teacherId
+		);
+	}
+	f.sqlite.exec("UPDATE curriculum_subject SET teacher_id = 'override-teacher' WHERE id = 'cs1'");
+	assert.equal(
+		f.sqlite
+			.prepare(
+				"SELECT count(*) AS count FROM enrollment_subject WHERE teacher_id = 'default-teacher'"
+			)
+			.get().count,
+		1
+	);
+	assert.throws(
+		() => f.sqlite.exec("DELETE FROM user WHERE id = 'override-teacher'"),
+		/FOREIGN KEY constraint failed/
 	);
 	assert.deepEqual(f.sqlite.pragma('foreign_key_check'), []);
 });
@@ -564,7 +637,14 @@ test('failed student insert compensates only its auth account and rolls back the
 		"CREATE TRIGGER fail_student BEFORE INSERT ON student BEGIN SELECT RAISE(ABORT,'SECRET database failure');END;"
 	);
 	await assert.rejects(f.createStudent(personal), status(500));
-	assert.equal(f.db.select().from(schema.user).all().length, 1);
+	assert.equal(
+		f.db
+			.select()
+			.from(schema.user)
+			.all()
+			.filter((user) => user.id !== 'fixture-teacher').length,
+		1
+	);
 	assert.equal(f.db.select().from(schema.studentSequence).all().length, 0);
 });
 test('concurrent/stale enrollment requests cannot duplicate terms or replace current enrollment', async (t) => {
@@ -739,7 +819,7 @@ test('staff can drop and reenroll in the same term without losing the dropped re
 				...reference,
 				grades: [{ id: original[0].id, grade: 3, originalGrade: 5 }]
 			}),
-			status(409)
+			status(403)
 		);
 		assert.deepEqual(f.getOutstandingSubjects(created.studentId), []);
 		// Reenrollment restores the recorded curriculum even after a new one is selected.
@@ -912,6 +992,60 @@ test('clearance verification enforces staff access, ownership and grade finaliza
 	}
 });
 
+test('teacher edits only assigned draft grades and staff finalize the reviewed values', async (t) => {
+	const f = fixture(t);
+	const created = await f.createStudent(personal);
+	const enrolled = await f.enrollStudent(f.input(created));
+	const reference = f.reference(created.userId, enrolled.enrollmentId);
+	f.sqlite.exec(`INSERT INTO user(id,name,first_name,last_name,email,role)
+		VALUES('other-teacher','Other Teacher','Other','Teacher','other@example.invalid','teacher')`);
+	f.sqlite
+		.prepare(
+			"UPDATE enrollment_subject SET teacher_id = 'other-teacher' WHERE enrollment_id = ? AND subject_id = 's2'"
+		)
+		.run(enrolled.enrollmentId);
+	const readGrades = () =>
+		f.sqlite
+			.prepare('SELECT id,grade FROM enrollment_subject WHERE enrollment_id=? ORDER BY subject_id')
+			.all(enrolled.enrollmentId);
+	const [owned, other] = readGrades();
+	const edit = (id, grade, originalGrade = null) => ({ id, grade, originalGrade });
+	for (const role of [Role.REGISTRAR, Role.ADMIN, Role.STUDENT]) {
+		f.state.role = role;
+		await assert.rejects(
+			f.updateEnrollmentGrades({ ...reference, grades: [edit(owned.id, 2)] }),
+			status(403)
+		);
+	}
+	f.state.role = Role.TEACHER;
+	await assert.rejects(
+		f.updateEnrollmentGrades({ ...reference, grades: [edit(owned.id, 2), edit(other.id, 2)] }),
+		status(403)
+	);
+	assert.deepEqual(readGrades(), [owned, other]);
+	const beforeSave = { ...reference };
+	await f.updateEnrollmentGrades({ ...reference, grades: [edit(owned.id, 2)] });
+	await assert.rejects(
+		f.updateEnrollmentGrades({ ...beforeSave, grades: [edit(owned.id, 3, 2)] }),
+		status(409)
+	);
+	await f.updateEnrollmentGrades({ ...reference, grades: [edit(owned.id, 1.75, 2)] });
+	assert.deepEqual(readGrades(), [{ ...owned, grade: 1.75 }, other]);
+	await assert.rejects(
+		f.finalizeEnrollmentGrades({ ...reference, grades: readGrades() }),
+		status(403)
+	);
+	f.sqlite.prepare('UPDATE user SET setup_complete=1 WHERE id=?').run(created.userId);
+	f.state.role = Role.REGISTRAR;
+	await f.finalizeEnrollmentGrades({ ...reference, grades: readGrades() });
+	f.state.role = Role.TEACHER;
+	await assert.rejects(
+		f.updateEnrollmentGrades({ ...reference, grades: [edit(owned.id, 3, 1.75)] }),
+		status(409)
+	);
+	assert.deepEqual(readGrades(), [{ ...owned, grade: 1.75 }, other]);
+});
+
 test('grade finalization sends email after commit, avoids duplicate sends, and survives delivery failure', async (t) => {
 	const f = fixture(t);
 	for (const role of [Role.ADMIN, Role.REGISTRAR]) {
@@ -1078,7 +1212,14 @@ test('failed enrollment preserves the student account and rolls back subjects an
 	await assert.rejects(f.enrollStudent(f.input(created)), status(500));
 	assert.equal(f.db.select().from(schema.studentData).get().currentEnrollmentId, null);
 	assert.equal(f.db.select().from(schema.enrollment).all().length, 0);
-	assert.equal(f.db.select().from(schema.user).all().length, 2);
+	assert.equal(
+		f.db
+			.select()
+			.from(schema.user)
+			.all()
+			.filter((user) => user.id !== 'fixture-teacher').length,
+		2
+	);
 	assert.equal(f.state.emails, 1);
 	assert.equal(f.state.enrollmentEmails.length, 0);
 });
@@ -1150,7 +1291,14 @@ test('monthly sequence increments and an exhausted month creates no orphan auth 
 	f.sqlite.exec('UPDATE student_sequence SET last_number=999999');
 	await assert.rejects(f.createStudent({ ...personal, email: 'third@example.com' }), status(409));
 	assert.equal(f.db.select().from(schema.studentData).all().length, 2);
-	assert.equal(f.db.select().from(schema.user).all().length, 3);
+	assert.equal(
+		f.db
+			.select()
+			.from(schema.user)
+			.all()
+			.filter((user) => user.id !== 'fixture-teacher').length,
+		3
+	);
 	migrate(f.db, { migrationsFolder: 'drizzle' });
 	assert.equal(f.db.select().from(schema.studentData).all().length, 2);
 });
@@ -1196,10 +1344,10 @@ test('outstanding-subject suggestions use latest finalized results, deduplicate 
 		)
 		.run(created.studentId, created.studentId);
 	f.sqlite
-		.exec(`INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade,added_by) VALUES
-		('passed-retake','retake','s1','extra','IS101','Introduction',3,3,'caller'),
-		('failed-retake','retake','s2','extra','IS201','Programming',4.5,4,'caller'),
-		('pending-retake','provisional','s2','extra','IS201','Programming',3,1,'caller')`);
+		.exec(`INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade,added_by, teacher_id) VALUES
+		('passed-retake','retake','s1','extra','IS101','Introduction',3,3,'caller', 'fixture-teacher'),
+		('failed-retake','retake','s2','extra','IS201','Programming',4.5,4,'caller', 'fixture-teacher'),
+		('pending-retake','provisional','s2','extra','IS201','Programming',3,1,'caller', 'fixture-teacher')`);
 	const failed = f.getOutstandingSubjects(created.studentId);
 	assert.equal(failed.length, 1);
 	assert.equal(failed[0].id, 's2');
@@ -1312,7 +1460,11 @@ test('student filters combine current enrollment fields without matching enrollm
 			curriculumId: 'c2',
 			yearLevel: 2,
 			semester: 2,
-			section: 'B'
+			section: 'B',
+			subjects: [
+				{ id: 's1', units: 2.5, teacherId: 'fixture-teacher' },
+				{ id: 's2', units: 4, teacherId: 'fixture-teacher' }
+			]
 		})
 	);
 	f.sqlite

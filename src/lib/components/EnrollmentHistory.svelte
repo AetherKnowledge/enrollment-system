@@ -15,10 +15,10 @@
 		curriculum: Pick<typeof curriculum.$inferSelect, 'name' | 'programCode'> & {
 			program: Pick<typeof program.$inferSelect, 'code' | 'name'> | null;
 		};
-		subjects: Pick<
+		subjects: (Pick<
 			typeof enrollmentSubject.$inferSelect,
 			'id' | 'subjectCode' | 'subjectName' | 'source' | 'units' | 'grade'
-		>[];
+		> & { teacher?: { name: string } | null })[];
 	};
 </script>
 
@@ -245,7 +245,12 @@
 									<td class="py-4 pl-5 font-mono text-xs wrap-break-word sm:pl-6">
 										{subject.subjectCode}
 									</td>
-									<td class="py-4 font-semibold wrap-break-word">{subject.subjectName}</td>
+									<td class="py-4 wrap-break-word">
+										<span class="font-semibold">{subject.subjectName}</span>
+										{#if subject.teacher}
+											<div class="text-sm text-base-content/65">{subject.teacher.name}</div>
+										{/if}
+									</td>
 									<td class="py-4 text-center">
 										<span class="badge badge-outline badge-sm">
 											{subject.source === 'curriculum' ? 'Curriculum' : 'Extra'}
@@ -253,7 +258,9 @@
 									</td>
 									<td class="py-4 text-center tabular-nums">{subject.units}</td>
 									<td class="py-4 pr-5 text-center font-semibold tabular-nums sm:pr-6">
-										{formatGrade(subject.grade, entry.finalizedGrades ? 'INC (Incomplete)' : '-')}
+										{entry.finalizedGrades
+											? formatGrade(subject.grade, 'INC (Incomplete)')
+											: 'Pending'}
 									</td>
 								</tr>
 							{/each}

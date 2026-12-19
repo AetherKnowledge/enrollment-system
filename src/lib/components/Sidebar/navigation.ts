@@ -51,6 +51,12 @@ const items: SidebarItem[] = [
 		]
 	},
 	{ label: 'Students', href: resolve('/user/students'), icon: Users, roles: [Role.REGISTRAR] },
+	{
+		label: 'Students',
+		href: resolve('/user/teacher/students'),
+		icon: Users,
+		roles: [Role.TEACHER]
+	},
 
 	{ label: 'Masterlist', href: resolve('/user/masterlist'), icon: ClipboardList, roles: staff },
 	{
@@ -64,6 +70,12 @@ const items: SidebarItem[] = [
 		href: resolve('/user/subjects'),
 		icon: BookOpen,
 		roles: staff
+	},
+	{
+		label: 'Subjects',
+		href: resolve('/user/teacher/subjects'),
+		icon: BookOpen,
+		roles: [Role.TEACHER]
 	},
 	{ label: 'Programs', href: resolve('/user/programs'), icon: GraduationCap, roles: staff },
 	{ label: 'Curriculum', href: resolve('/user/curriculum'), icon: Layers, roles: staff },

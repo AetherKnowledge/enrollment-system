@@ -53,6 +53,9 @@ function fixture(t) {
 	t.after(() => sqlite.close());
 	const db = drizzle(sqlite, { schema });
 	migrate(db, { migrationsFolder: 'drizzle' });
+	sqlite.exec(
+		"INSERT INTO user(id,name,first_name,last_name,email,role) VALUES ('fixture-teacher','Fixture Teacher','Fixture','Teacher','fixture-teacher@example.invalid','teacher');"
+	);
 	db.insert(schema.program).values({ id: 'p', code: 'BSIS', name: 'Information Systems' }).run();
 	db.insert(schema.subject)
 		.values([
@@ -82,6 +85,10 @@ function fixture(t) {
 			getRequestEvent: () => ({ locals })
 		}
 	};
+	dependencies['#lib/server/teacher-assignments.js'] = loadModule(
+		'src/lib/server/teacher-assignments.ts',
+		dependencies
+	);
 	const helpers = loadModule('src/lib/server/curriculum.ts', dependencies);
 	dependencies['#lib/server/curriculum.js'] = helpers;
 	const pages = Object.fromEntries(
@@ -106,6 +113,7 @@ function fixture(t) {
 }
 const entry = (subjectId, extra = {}) => ({
 	subjectId,
+	teacherId: 'fixture-teacher',
 	yearLevel: 1,
 	semester: 1,
 	units: 3,

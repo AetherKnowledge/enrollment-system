@@ -5,7 +5,6 @@
 		dropEnrollment,
 		finalizeEnrollmentGrades,
 		sendEnrollmentMeetingRequest,
-		updateEnrollmentGrades,
 		verifyEnrollmentClearance
 	} from '#lib/actions/grades.remote.js';
 	import ClearanceFindings from '#lib/clearance/ClearanceFindings.svelte';
@@ -19,7 +18,7 @@
 		getSemesterGwa
 	} from '#lib/enrollment-grades.js';
 	import { getErrorMessage } from '#lib/errors.js';
-	import { beforeNavigate, goto, refreshAll } from '$app/navigation';
+	import { beforeNavigate, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import {
 		ArrowRight,
@@ -28,25 +27,14 @@
 		ClipboardCheck,
 		LockKeyhole,
 		Mail,
-		Pencil,
-		Save,
 		UserMinus
 	} from '@lucide/svelte';
-	import { untrack } from 'svelte';
 	import { semesterLabel } from '../curriculum/SubjectLayout.svelte';
 	import type { PageData } from './[userId]/enrollments/[enrollmentId]/$types';
 	import EnrollmentRecordActions from './EnrollmentRecordActions.svelte';
 
 	let { data }: { data: PageData } = $props();
-	let rows = $state(
-		untrack(() =>
-			data.enrollment.subjects.map((subject) => ({
-				...subject,
-				savedGrade: subject.grade
-			}))
-		)
-	);
-	let editing = $state(false);
+	const rows = $derived(data.enrollment.subjects);
 	let busy = $state(false);
 	let message = $state('');
 	let success = $state('');
@@ -85,15 +73,14 @@
 					? 'completed'
 					: data.enrollment.status
 	);
-	const canEdit = $derived(!voided && !dropped && data.canEdit && !finalized);
 	const canFinalize = $derived(!voided && !dropped && data.canFinalize && !finalized);
-	const incompleteCount = $derived(rows.filter((row) => row.savedGrade === null).length);
+	const incompleteCount = $derived(rows.filter((row) => row.grade === null).length);
 	const semesterGwa = $derived(
-		getSemesterGwa(rows.map((row) => ({ grade: row.savedGrade, units: row.units })))
+		getSemesterGwa(rows.map((row) => ({ grade: row.grade, units: row.units })))
 	);
 	const gradeConcerns = $derived(
 		getGradeConcerns(
-			rows.map((row) => ({ grade: row.savedGrade })),
+			rows.map((row) => ({ grade: row.grade })),
 			finalized
 		)
 	);
@@ -121,8 +108,7 @@
 		rows.length > 0 &&
 			rows.every(
 				(row) =>
-					row.savedGrade === null ||
-					(Number.isFinite(row.savedGrade) && row.savedGrade >= 1 && row.savedGrade <= 5)
+					row.grade === null || (Number.isFinite(row.grade) && row.grade >= 1 && row.grade <= 5)
 			)
 	);
 	const lockReason = $derived(
@@ -134,85 +120,16 @@
 					? 'Grades are finalized. An administrator must reopen this enrollment before making corrections.'
 					: data.gradeLockReason
 	);
-	let confirmingDiscard = false;
-	let discardAllowed = false;
-	const dirty = $derived(rows.some((row) => (row.grade ?? null) !== row.savedGrade));
-	const changedRows = $derived(rows.filter((row) => (row.grade ?? null) !== row.savedGrade));
 	const formatter = new Intl.DateTimeFormat('en-PH', {
 		timeZone: 'Asia/Manila',
 		dateStyle: 'medium'
 	});
-
-	beforeNavigate(async ({ cancel, willUnload, to }) => {
-		if (discardAllowed || (!dirty && !busy)) return;
-		cancel();
-		if (busy || willUnload || confirmingDiscard || !to) return;
-		confirmingDiscard = true;
-		try {
-			if (!(await showYesNo('Discard unsaved grade changes?'))) return;
-			discardAllowed = true;
-			await goto(to.url);
-		} catch (cause) {
-			message = getErrorMessage(cause, 'Failed to navigate.');
-		} finally {
-			discardAllowed = false;
-			confirmingDiscard = false;
-		}
+	beforeNavigate(({ cancel }) => {
+		if (busy) cancel();
 	});
 
-	async function cancelEditing() {
-		if (busy || (dirty && !(await showYesNo('Discard unsaved grade changes?')))) return;
-		for (const row of rows) row.grade = row.savedGrade;
-		editing = false;
-		message = '';
-	}
-
-	async function save(event: SubmitEvent) {
-		event.preventDefault();
-		if (busy || !editing || !canEdit || !dirty) return;
-		message = '';
-		success = '';
-		if (
-			changedRows.some(
-				(row) =>
-					row.grade != null && (!Number.isFinite(row.grade) || row.grade < 1 || row.grade > 5)
-			)
-		) {
-			message = finalized
-				? 'Grades must be between 1 and 5, or blank for INC (Incomplete).'
-				: 'Grades must be between 1 and 5, or blank for no grade.';
-			return;
-		}
-		busy = true;
-		try {
-			const result = await updateEnrollmentGrades({
-				userId: data.student.id,
-				enrollmentId: data.enrollment.id,
-				revision: data.enrollment.revision,
-				grades: changedRows.map((row) => ({
-					id: row.id,
-					grade: row.grade ?? null,
-					originalGrade: row.savedGrade
-				}))
-			});
-			for (const saved of result.grades) {
-				const row = rows.find((subject) => subject.id === saved.id)!;
-				row.savedGrade = saved.grade;
-				row.grade = saved.grade;
-			}
-			editing = false;
-			success = 'Grades saved successfully.';
-			showSuccess(success);
-			await refreshAll();
-		} catch (cause) {
-			message = getErrorMessage(cause, 'Failed to save grades. Please try again.');
-		} finally {
-			busy = false;
-		}
-	}
-
 	async function drop() {
-		if (busy || editing || dirty || !data.canDrop || enrollmentStatus !== 'enrolled') return;
+		if (busy || !data.canDrop || enrollmentStatus !== 'enrolled') return;
 		busy = true;
 		message = '';
 		success = '';
@@ -246,17 +163,7 @@
 	}
 
 	async function completeFollowUp() {
-		if (
-			busy ||
-			editing ||
-			dirty ||
-			dropped ||
-			voided ||
-			!finalized ||
-			!meetingSentAt ||
-			followUpCompletedAt
-		)
-			return;
+		if (busy || dropped || voided || !finalized || !meetingSentAt || followUpCompletedAt) return;
 		busy = true;
 		message = '';
 		success = '';
@@ -287,17 +194,7 @@
 	}
 
 	async function requestMeeting() {
-		if (
-			busy ||
-			editing ||
-			dirty ||
-			dropped ||
-			voided ||
-			!finalized ||
-			!hasGradeConcerns ||
-			meetingSentAt
-		)
-			return;
+		if (busy || dropped || voided || !finalized || !hasGradeConcerns || meetingSentAt) return;
 		busy = true;
 		message = '';
 		success = '';
@@ -330,8 +227,6 @@
 	async function verifyClearance() {
 		if (
 			busy ||
-			editing ||
-			dirty ||
 			dropped ||
 			voided ||
 			!finalized ||
@@ -379,14 +274,7 @@
 		}
 	}
 	async function rejectUploadedClearance() {
-		if (
-			busy ||
-			editing ||
-			dirty ||
-			data.clearance?.status !== 'requested' ||
-			rejectionReason.trim().length < 5
-		)
-			return;
+		if (busy || data.clearance?.status !== 'requested' || rejectionReason.trim().length < 5) return;
 		busy = true;
 		message = '';
 		try {
@@ -408,7 +296,7 @@
 	}
 
 	async function finalize() {
-		if (busy || editing || dirty || !canFinalize || !savedGradesValid) return;
+		if (busy || !canFinalize || !savedGradesValid) return;
 		message = '';
 		success = '';
 		busy = true;
@@ -427,7 +315,7 @@
 				userId: data.student.id,
 				enrollmentId: data.enrollment.id,
 				revision: data.enrollment.revision,
-				grades: rows.map((row) => ({ id: row.id, grade: row.savedGrade }))
+				grades: rows.map((row) => ({ id: row.id, grade: row.grade }))
 			});
 			finalizedHere = true;
 			success = result.notificationSent
@@ -445,7 +333,7 @@
 
 <svelte:head><title>Enrollment · {data.student.name} | BPC Enrollment System</title></svelte:head>
 
-<form class="w-full space-y-6" onsubmit={save}>
+<div class="w-full space-y-6">
 	<header class="portal-page-header">
 		<div class="h-1 bg-primary" aria-hidden="true"></div>
 		<div class="p-5 sm:p-6">
@@ -461,13 +349,13 @@
 					<CORDownload
 						enrollmentId={data.enrollment.id}
 						status={enrollmentStatus}
-						disabled={busy || editing || dirty}
+						disabled={busy}
 					/>
 					{#if data.canDrop && enrollmentStatus === 'enrolled'}
 						<button
 							type="button"
 							class="btn gap-2 btn-ghost text-error btn-sm"
-							disabled={busy || editing || dirty}
+							disabled={busy}
 							onclick={drop}
 						>
 							<UserMinus class="size-4" aria-hidden="true" />Drop enrollment
@@ -509,14 +397,13 @@
 		</dl>
 	</header>
 
-	<EnrollmentRecordActions {data} disabled={busy || editing || dirty} />
+	<EnrollmentRecordActions {data} disabled={busy} />
 
-	{#if !canEdit}
+	{#if lockReason}
 		<p
 			class="flex items-center gap-3 rounded-xl border border-base-300 bg-base-100 p-4 text-sm text-base-content/70"
 		>
-			<LockKeyhole class="size-5 shrink-0" aria-hidden="true" />This enrollment is read-only.
-			{lockReason ?? "Registrars can edit grades only for the student's current enrollment."}
+			<LockKeyhole class="size-5 shrink-0" aria-hidden="true" />{lockReason}
 		</p>
 	{/if}
 	{#if message}
@@ -585,8 +472,6 @@
 						type="button"
 						class="btn gap-2 border-base-300 btn-outline btn-sm"
 						disabled={busy ||
-							editing ||
-							dirty ||
 							dropped ||
 							voided ||
 							!finalized ||
@@ -638,7 +523,7 @@
 							<button
 								type="button"
 								class="btn gap-2 border-base-300 btn-outline btn-sm"
-								disabled={busy || editing || dirty}
+								disabled={busy}
 								onclick={completeFollowUp}
 							>
 								<Check class="size-4" aria-hidden="true" />Complete follow-up
@@ -648,7 +533,7 @@
 						<button
 							type="button"
 							class="btn gap-2 border-base-300 btn-outline btn-sm"
-							disabled={busy || editing || dirty}
+							disabled={busy}
 							onclick={requestMeeting}
 						>
 							Send meeting request
@@ -708,7 +593,7 @@
 											type="checkbox"
 											class="checkbox mt-0.5 checkbox-sm"
 											bind:checked={identityConfirmed}
-											disabled={busy || editing || dirty}
+											disabled={busy}
 										/>
 										I checked the original clearance and confirm the student name and number match this
 										record.
@@ -722,12 +607,12 @@
 									rows="3"
 									maxlength="1000"
 									bind:value={rejectionReason}
-									disabled={busy || editing || dirty}></textarea>
+									disabled={busy}></textarea>
 							</label>
 							<button
 								type="button"
 								class="btn btn-outline btn-sm"
-								disabled={busy || editing || dirty || rejectionReason.trim().length < 5}
+								disabled={busy || rejectionReason.trim().length < 5}
 								onclick={rejectUploadedClearance}
 							>
 								Request another upload
@@ -794,69 +679,24 @@
 					Unit-weighted; excludes blank and INC grades.
 				</p>
 			</div>
-			{#if canEdit}
-				<div class="flex flex-wrap gap-2">
-					{#if editing}
-						<button
-							type="button"
-							class="btn border-base-300 btn-outline btn-sm"
-							disabled={busy}
-							onclick={cancelEditing}
-						>
-							Cancel
-						</button>
-						<button type="submit" class="btn btn-primary btn-sm" disabled={busy || !dirty}>
-							{#if busy}
-								<span class="loading loading-sm loading-spinner" aria-hidden="true"></span>
-							{:else}
-								<Save class="size-4" aria-hidden="true" />
-							{/if}
-							{busy ? 'Saving...' : 'Save grades'}
-						</button>
-					{:else}
-						<button
-							type="button"
-							class="btn border-base-300 btn-outline btn-sm"
-							disabled={busy || !rows.length}
-							onclick={() => {
-								editing = true;
-								success = '';
-								message = '';
-							}}
-						>
-							<Pencil class="size-4" aria-hidden="true" />{rows.some(
-								(row) => row.savedGrade != null
-							)
-								? 'Edit grade'
-								: 'Add grade'}
-						</button>
-						{#if canFinalize}
-							<button
-								type="button"
-								class="btn btn-primary btn-sm"
-								disabled={busy || !savedGradesValid}
-								onclick={finalize}
-							>
-								{#if busy}
-									<span class="loading loading-sm loading-spinner" aria-hidden="true"></span>
-								{:else}
-									<LockKeyhole class="size-4" aria-hidden="true" />
-								{/if}
-								{busy ? 'Finalizing...' : 'Finalize grades'}
-							</button>
-						{/if}
-					{/if}
-				</div>
+			{#if canFinalize}
+				<button
+					type="button"
+					class="btn btn-primary btn-sm"
+					disabled={busy || !savedGradesValid}
+					onclick={finalize}
+				>
+					<LockKeyhole class="size-4" aria-hidden="true" />
+					{busy ? 'Finalizing?' : 'Finalize grades'}
+				</button>
 			{/if}
 		</header>
-		{#if canFinalize && incompleteCount > 0}
+		{#if canFinalize}
 			<p class="border-b border-base-300 bg-base-200/40 px-5 py-3 text-sm text-base-content/70">
-				Blank grades will be marked as INC (Incomplete) when finalized.
-			</p>
-		{/if}
-		{#if editing}
-			<p class="border-b border-base-300 bg-base-200/40 px-5 py-3 text-sm text-base-content/70">
-				Enter a grade from 1 to 5. Decimals are allowed; leave blank for no grade.
+				Review the grades entered by teachers before finalizing.
+				{#if incompleteCount > 0}
+					Blank grades will be marked as INC (Incomplete).
+				{/if}
 			</p>
 		{/if}
 		{#if rows.length}
@@ -867,6 +707,7 @@
 						<tr>
 							<th>Code</th>
 							<th>Subject</th>
+							<th>Teacher</th>
 							<th>Source</th>
 							<th>Units</th>
 							<th>Grade</th>
@@ -877,6 +718,7 @@
 							<tr>
 								<td class="font-mono text-xs">{subject.subjectCode}</td>
 								<td class="min-w-48 font-semibold">{subject.subjectName}</td>
+								<td>{subject.teacherName}</td>
 								<td>
 									<span class="text-xs text-base-content/55">
 										{subject.source === 'curriculum' ? 'Curriculum' : 'Extra'}
@@ -884,21 +726,7 @@
 								</td>
 								<td>{subject.units}</td>
 								<td>
-									{#if editing && canEdit}
-										<input
-											aria-label={`Grade for ${subject.subjectCode}`}
-											class="input w-28 bg-base-200 input-sm"
-											type="number"
-											min="1"
-											max="5"
-											step="any"
-											placeholder={finalized ? 'INC' : 'No grade'}
-											disabled={busy}
-											bind:value={subject.grade}
-										/>
-									{:else}
-										{formatGrade(subject.savedGrade, finalized ? 'INC (Incomplete)' : 'No grade')}
-									{/if}
+									{formatGrade(subject.grade, finalized ? 'INC (Incomplete)' : 'No grade')}
 								</td>
 							</tr>
 						{/each}
@@ -909,4 +737,4 @@
 			<p class="p-5 text-sm text-base-content/60">No subjects recorded for this enrollment.</p>
 		{/if}
 	</section>
-</form>
+</div>

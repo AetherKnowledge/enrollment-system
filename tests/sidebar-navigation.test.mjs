@@ -57,7 +57,7 @@ for (const [role, expected] of [
 		]
 	],
 	['student', ['Dashboard', 'Enrollment', 'Notifications', 'Settings']],
-	['teacher', ['Dashboard', 'Notifications', 'Settings']]
+	['teacher', ['Dashboard', 'Students', 'Subjects', 'Notifications', 'Settings']]
 ]) {
 	test(`${role} receives the correct navigation groups and settings links`, () => {
 		const items = getSidebarItems(role);
@@ -65,6 +65,10 @@ for (const [role, expected] of [
 			items.map((item) => item.label),
 			expected
 		);
+		if (role === 'teacher') {
+			assert.equal(items.find((item) => item.label === 'Students').href, '/user/teacher/students');
+			assert.equal(items.find((item) => item.label === 'Subjects').href, '/user/teacher/subjects');
+		}
 		const users = items.find((item) => item.id === 'users');
 		if (role === 'admin') {
 			assert.deepEqual(

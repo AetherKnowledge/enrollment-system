@@ -8,6 +8,7 @@
 		filterFields,
 		filterKeys,
 		parseFieldFilter,
+		type FilterOptions,
 		type FilterSchema,
 		type FilterValues
 	} from '../Filter/fields.js';
@@ -31,7 +32,7 @@
 		filterLabel?: string;
 		statusOptions?: { value: string; label: string }[];
 		filterSchema?: FilterSchema;
-		filterOptions?: Record<string, string[]>;
+		filterOptions?: FilterOptions;
 		filters?: FilterValues;
 		children?: Snippet;
 	} = $props();

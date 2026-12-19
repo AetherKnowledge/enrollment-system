@@ -37,6 +37,9 @@ function fixture(t) {
 	t.after(() => sqlite.close());
 	const db = drizzle(sqlite, { schema });
 	migrate(db, { migrationsFolder: 'drizzle' });
+	sqlite.exec(
+		"INSERT INTO user(id,name,first_name,last_name,email,role) VALUES ('fixture-teacher','Fixture Teacher','Fixture','Teacher','fixture-teacher@example.invalid','teacher');"
+	);
 	sqlite.pragma('foreign_keys = ON');
 	return { sqlite, db };
 }
@@ -77,7 +80,7 @@ test('seeded migration preserves existing settings, retries safely, and can roll
 
 test('seed creates linked catalog data and active curricula without student accounts or enrollments', (t) => {
 	const { db, sqlite } = fixture(t);
-	assert.deepEqual(seedAcademicData(db), {
+	assert.deepEqual(seedAcademicData(db, 'fixture-teacher'), {
 		programs: 3,
 		subjects: 49,
 		curricula: 3,
@@ -102,11 +105,16 @@ test('seed creates linked catalog data and active curricula without student acco
 	}
 	const students = db.select().from(schema.studentData).all();
 	assert.equal(students.length, 0);
-	assert.equal(db.select().from(schema.user).all().length, 0);
+	assert.equal(db.select().from(schema.user).all().length, 1);
 	assert.equal(sqlite.prepare('SELECT count(*) n FROM enrollment').get().n, 0);
 	assert.deepEqual(sqlite.pragma('foreign_key_check'), []);
 	sqlite.exec('UPDATE program SET active_curriculum_id=NULL');
-	assert.deepEqual(seedAcademicData(db), { programs: 0, subjects: 0, curricula: 0, students: 0 });
+	assert.deepEqual(seedAcademicData(db, 'fixture-teacher'), {
+		programs: 0,
+		subjects: 0,
+		curricula: 0,
+		students: 0
+	});
 	assert.ok(
 		db
 			.select()
@@ -124,7 +132,7 @@ test('seed reuses existing catalog IDs and preserves edited and published record
 	db.insert(schema.subject)
 		.values({ id: 'existing-subject', code: 'IS101', name: 'Custom subject' })
 		.run();
-	assert.deepEqual(seedAcademicData(db), {
+	assert.deepEqual(seedAcademicData(db, 'fixture-teacher'), {
 		programs: 2,
 		subjects: 48,
 		curricula: 3,
@@ -148,7 +156,12 @@ test('seed reuses existing catalog IDs and preserves edited and published record
 		"UPDATE curriculum SET published_at = 1234; DELETE FROM curriculum_subject WHERE subject_id = 'existing-subject'; UPDATE student SET address = 'Edited address';"
 	);
 	const before = academicRows(db);
-	assert.deepEqual(seedAcademicData(db), { programs: 0, subjects: 0, curricula: 0, students: 0 });
+	assert.deepEqual(seedAcademicData(db, 'fixture-teacher'), {
+		programs: 0,
+		subjects: 0,
+		curricula: 0,
+		students: 0
+	});
 	assert.deepEqual(academicRows(db), before);
 });
 
@@ -157,13 +170,13 @@ test('seed rolls back academic inserts when curriculum activation fails', (t) =>
 	sqlite.exec(
 		"CREATE TRIGGER reject_seed BEFORE UPDATE OF active_curriculum_id ON program BEGIN SELECT RAISE(ABORT, 'test failure'); END;"
 	);
-	assert.throws(() => seedAcademicData(db), /test failure/);
+	assert.throws(() => seedAcademicData(db, 'fixture-teacher'), /test failure/);
 	assert.ok(academicRows(db).every((rows) => rows.length === 0));
 });
 
 test('sample prerequisites exist in earlier terms for every curriculum and reruns preserve rule edits', (t) => {
 	const { db, sqlite } = fixture(t);
-	seedAcademicData(db);
+	seedAcademicData(db, 'fixture-teacher');
 	const curricula = db.select().from(schema.curriculum).all();
 	const entries = db.select().from(schema.curriculumSubject).all();
 	const rules = db.select().from(schema.curriculumPrerequisite).all();
@@ -188,7 +201,7 @@ test('sample prerequisites exist in earlier terms for every curriculum and rerun
 		}
 	}
 	sqlite.exec('DELETE FROM curriculum_prerequisite');
-	seedAcademicData(db);
+	seedAcademicData(db, 'fixture-teacher');
 	assert.deepEqual(db.select().from(schema.curriculumPrerequisite).all(), []);
 });
 

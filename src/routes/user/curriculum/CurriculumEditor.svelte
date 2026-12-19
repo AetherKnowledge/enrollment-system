@@ -23,6 +23,7 @@
 		key: string;
 		id?: string;
 		subjectId: string;
+		teacherId: string;
 		yearLevel: number | undefined;
 		semester: number | undefined;
 		units: number | undefined;
@@ -33,12 +34,14 @@
 		curriculum = null,
 		entries = [],
 		programs,
-		subjects
+		subjects,
+		teachers = []
 	}: {
 		curriculum?: Curriculum | null;
 		entries?: (typeof curriculumSubject.$inferSelect & { prerequisiteIds?: string[] })[];
 		programs: ProgramOption[];
 		subjects: SubjectOption[];
+		teachers?: { id: string; name: string; email: string }[];
 	} = $props();
 	let name = $state(untrack(() => curriculum?.name ?? ''));
 	let programCode = $state(untrack(() => curriculum?.programCode ?? ''));
@@ -55,6 +58,7 @@
 				key: entry.id,
 				id: entry.id,
 				subjectId: entry.subjectId,
+				teacherId: entry.teacherId ?? '',
 				yearLevel: entry.yearLevel,
 				semester: entry.semester,
 				units: entry.units,
@@ -153,6 +157,7 @@
 		rows.push({
 			key: crypto.randomUUID(),
 			subjectId: '',
+			teacherId: teachers.length === 1 ? teachers[0].id : '',
 			yearLevel: subjectLayout === 'tabbed' ? selectedYear : 1,
 			semester: subjectLayout === 'tabbed' ? selectedSemester : 1,
 			units: 3,
@@ -177,6 +182,7 @@
 		const invalidIndex = rows.findIndex(
 			(entry) =>
 				!entry.subjectId ||
+				!entry.teacherId ||
 				!Number.isSafeInteger(entry.yearLevel) ||
 				(entry.yearLevel ?? 0) < 1 ||
 				(entry.yearLevel ?? 0) > (yearLevels ?? 0) ||
@@ -188,15 +194,16 @@
 		);
 		if (invalidIndex !== -1) {
 			subjectLayout = 'all';
-			error = `Complete the subject, year, semester, and positive whole-number units for subject ${invalidIndex + 1}.`;
+			error = `Complete the subject, teacher, year, semester, and positive whole-number units for subject ${invalidIndex + 1}.`;
 			await tick();
 			form.reportValidity();
 			return;
 		}
 		const payloadSubjects: CurriculumUpdateSchema['subjects'] = rows.map(
-			({ id, subjectId, yearLevel, semester, units, prerequisiteIds }) => ({
+			({ id, subjectId, teacherId, yearLevel, semester, units, prerequisiteIds }) => ({
 				...(id ? { id } : {}),
 				subjectId,
+				teacherId,
 				yearLevel: Number(yearLevel),
 				semester: Number(semester),
 				units: Number(units),
@@ -419,6 +426,7 @@
 								<thead>
 									<tr class="bg-base-200 text-xs text-base-content/55">
 										<th class="pl-5">Subject</th>
+										<th>Default teacher</th>
 										<th>Year</th>
 										<th>Semester</th>
 										<th>Units</th>
@@ -464,6 +472,20 @@
 														required
 													/>
 												{/if}
+											</td>
+											<td>
+												<select
+													aria-label={`Default teacher for subject ${index + 1}`}
+													class="select w-48 bg-base-200 select-sm"
+													bind:value={entry.teacherId}
+													required
+													disabled={busy || catalogBusy || saved}
+												>
+													<option value="" disabled>Select a teacher</option>
+													{#each teachers as teacher (teacher.id)}
+														<option value={teacher.id}>{teacher.name} ({teacher.email})</option>
+													{/each}
+												</select>
 											</td>
 											<td>
 												<select

@@ -11,6 +11,7 @@ import {
 	updateStudentSchema
 } from '#lib/students.js';
 import {
+	curriculumSubject,
 	enrollment,
 	enrollmentSubject,
 	studentData,
@@ -100,6 +101,23 @@ function deleteStaffAccount(userId: string, role: ManagedStaffRole) {
 					.where(and(eq(user.id, userId), eq(user.role, role)))
 					.get();
 				if (!target) error(404, `${label} account not found.`);
+				if (role === Role.TEACHER) {
+					const hasCurriculumSubjects = tx
+						.select({ id: curriculumSubject.id })
+						.from(curriculumSubject)
+						.where(eq(curriculumSubject.teacherId, userId))
+						.get();
+					const hasEnrollmentSubjects = tx
+						.select({ id: enrollmentSubject.id })
+						.from(enrollmentSubject)
+						.where(eq(enrollmentSubject.teacherId, userId))
+						.get();
+					if (hasCurriculumSubjects || hasEnrollmentSubjects)
+						error(
+							409,
+							'This teacher is assigned to subjects and cannot be deleted. Disable the account to remove access.'
+						);
+				}
 
 				tx.delete(verification)
 					.where(

@@ -57,6 +57,10 @@ function fixture(t, through) {
 		db,
 		through === undefined ? { migrationsFolder: 'drizzle' } : migrationConfigThrough(t, through)
 	);
+	if (through === undefined)
+		sqlite.exec(
+			"INSERT INTO user(id,name,first_name,last_name,email,role) VALUES ('fixture-teacher','Fixture Teacher','Fixture','Teacher','fixture-teacher@example.invalid','teacher');"
+		);
 	sqlite.exec(`INSERT INTO user(id,name,first_name,last_name,email,role,setup_complete) VALUES
 	('s','Student','Student','','s@example.invalid','student',1),
 	('other','Other','Other','','other@example.invalid','student',1),
@@ -70,7 +74,7 @@ function fixture(t, through) {
 	VALUES ('e','MA-001','c','A',2026,1,4,1,1);
 	UPDATE student SET enrollment_id='e' WHERE user_id='s';
 	INSERT INTO subject(id,code,name) VALUES ('sub','IS101','Information Systems');
-	INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade) VALUES ('es','e','sub','extra','IS101','Information Systems',3,1.5);`);
+	INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade${through !== undefined ? '' : ', teacher_id'}) VALUES ('es','e','sub','extra','IS101','Information Systems',3,1.5${through !== undefined ? '' : ", 'fixture-teacher'"});`);
 	const state = {
 		role: 'registrar',
 		userId: 'staff',
@@ -131,6 +135,7 @@ function fixture(t, through) {
 		}
 	});
 	const download = load('src/routes/user/document-files/[id]/+server.ts', deps).GET;
+	deps['#lib/server/teacher-assignments.js'] = load('src/lib/server/teacher-assignments.ts', deps);
 	const plan = load('src/lib/server/enrollment.ts', {
 		...deps,
 		'#lib/subject-prerequisites.js': load('src/lib/subject-prerequisites.ts', {
@@ -174,7 +179,7 @@ function fixture(t, through) {
 			schoolYearStart: 2026,
 			semester: 2,
 			yearLevel: 4,
-			subjects: [{ id: 'sub', units: 3 }]
+			subjects: [{ id: 'sub', units: 3, teacherId: 'fixture-teacher' }]
 		})
 	};
 }

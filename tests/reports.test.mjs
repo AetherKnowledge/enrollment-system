@@ -38,6 +38,9 @@ function fixture(t) {
 	t.after(() => sqlite.close());
 	const db = drizzle(sqlite, { schema });
 	migrate(db, { migrationsFolder: 'drizzle' });
+	sqlite.exec(
+		"INSERT INTO user(id,name,first_name,last_name,email,role) VALUES ('fixture-teacher','Fixture Teacher','Fixture','Teacher','fixture-teacher@example.invalid','teacher');"
+	);
 	sqlite.pragma('foreign_keys=ON');
 	const dependencies = {
 		'./csv': load('src/lib/server/csv.ts'),
@@ -91,7 +94,7 @@ function seed(sqlite) {
 		grades.forEach((grade, i) =>
 			sqlite
 				.prepare(
-					`INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade) VALUES(?,?,?,'extra',?,?,3,?)`
+					`INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade, teacher_id) VALUES(?,?,?,'extra',?,?,3,?, 'fixture-teacher')`
 				)
 				.run(
 					`${enrollmentId}-${i}`,

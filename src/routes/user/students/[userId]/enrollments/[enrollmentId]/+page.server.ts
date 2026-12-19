@@ -1,5 +1,5 @@
 import { Role } from '#lib/Roles.js';
-import { curriculum, enrollmentSubject, enrollmentAudit } from '#lib/schema.js';
+import { curriculum, enrollmentSubject, enrollmentAudit, user } from '#lib/schema.js';
 import {
 	canCorrectEnrollment,
 	canVoidEnrollment,
@@ -9,14 +9,13 @@ import {
 import { validateUser } from '#lib/server/auth.js';
 import { db } from '#lib/server/db/index.js';
 import {
-	canEditEnrollmentGrades,
 	canDropEnrollment,
 	canFinalizeEnrollmentGrades,
 	getEnrollmentGradeLockReason,
 	getStudentEnrollment
 } from '#lib/server/student-enrollment.js';
 import { error } from '@sveltejs/kit';
-import { asc, desc, eq } from 'drizzle-orm';
+import { asc, desc, eq, getTableColumns } from 'drizzle-orm';
 import type { PageServerLoad } from './$types';
 import { getSubmission, submissionInfo } from '#lib/server/clearance-workflow.js';
 import { getClearancePolicy } from '#lib/server/clearance-settings.js';
@@ -30,8 +29,9 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	});
 	if (!selectedCurriculum) error(404, 'Curriculum not found.');
 	const subjects = db
-		.select()
+		.select({ ...getTableColumns(enrollmentSubject), teacherName: user.name })
 		.from(enrollmentSubject)
+		.leftJoin(user, eq(user.id, enrollmentSubject.teacherId))
 		.where(eq(enrollmentSubject.enrollmentId, record.enrollment.id))
 		.orderBy(asc(enrollmentSubject.subjectCode), asc(enrollmentSubject.id))
 		.all();
@@ -60,7 +60,6 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 		enrollment: { ...record.enrollment, curriculum: selectedCurriculum, subjects },
 		isCurrent,
 		gradeLockReason,
-		canEdit: canEditEnrollmentGrades(locals.user.role, record),
 		canFinalize: canFinalizeEnrollmentGrades(locals.user.role, record)
 	};
 };

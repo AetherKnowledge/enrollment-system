@@ -176,14 +176,15 @@ export function correctStudentEnrollment(
 						'The corrected term must stay between the student’s earlier and later enrollments.'
 					);
 			}
+			const before = snapshot(tx, record.enrollment.id);
 			const subjects = getEnrollmentSubjects(
 				tx,
 				data,
 				context.curriculum,
 				record.student.studentId,
-				record.enrollment.id
+				record.enrollment.id,
+				new Map(before.subjects.map((entry) => [entry.subjectId, entry.teacherId]))
 			);
-			const before = snapshot(tx, record.enrollment.id);
 			const selected = new Set(subjects.map((entry) => entry.subjectId));
 			const removed = before.subjects.filter((entry) => !selected.has(entry.subjectId));
 			if (removed.some((entry) => entry.grade !== null) && !data.confirmGradedSubjectRemoval)

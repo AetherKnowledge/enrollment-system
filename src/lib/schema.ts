@@ -166,6 +166,9 @@ export const curriculumSubject = sqliteTable(
 		subjectId: text('subject_id')
 			.notNull()
 			.references(() => subject.id, { onDelete: 'restrict' }),
+		teacherId: text('teacher_id')
+			.notNull()
+			.references((): AnySQLiteColumn => user.id, { onDelete: 'restrict' }),
 
 		yearLevel: integer('year_level').notNull(),
 
@@ -432,6 +435,9 @@ export const enrollmentSubject = sqliteTable(
 		subjectId: text('subject_id')
 			.notNull()
 			.references(() => subject.id, { onDelete: 'restrict' }),
+		teacherId: text('teacher_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'restrict' }),
 		source: text('source', {
 			enum: [SubjectSource.CURRICULUM, SubjectSource.EXTRA]
 		}).notNull(),
@@ -476,6 +482,10 @@ export const enrollmentSubjectRelations = relations(enrollmentSubject, ({ one })
 	enrollment: one(enrollment, {
 		fields: [enrollmentSubject.enrollmentId],
 		references: [enrollment.id]
+	}),
+	teacher: one(user, {
+		fields: [enrollmentSubject.teacherId],
+		references: [user.id]
 	})
 }));
 

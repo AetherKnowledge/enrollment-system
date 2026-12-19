@@ -39,6 +39,9 @@ function fixture(t) {
 	t.after(() => sqlite.close());
 	const db = drizzle(sqlite, { schema });
 	migrate(db, { migrationsFolder: 'drizzle' });
+	sqlite.exec(
+		"INSERT INTO user(id,name,first_name,last_name,email,role) VALUES ('fixture-teacher','Fixture Teacher','Fixture','Teacher','fixture-teacher@example.invalid','teacher');"
+	);
 	sqlite.pragma('foreign_keys = ON');
 	sqlite.exec(`
 		INSERT INTO user(id,name,email,role,first_name,last_name) VALUES ('u','Student','u@example.com','student','Student',''),('other','Other','other@example.com','student','Other','');
@@ -47,8 +50,8 @@ function fixture(t) {
 		('assigned','BSIS','Original Curriculum',1000,2000),('new','BSIS','New Curriculum',2000,null),('draft','BSIS','Draft Curriculum',null,null);
 		UPDATE program SET active_curriculum_id='new';
 		INSERT INTO subject (id,code,name) VALUES ('s1','IS101','Introduction'),('s2','IS201','Programming');
-		INSERT INTO curriculum_subject (id,curriculum_id,subject_id,subject_code,subject_name,year_level,semester,units) VALUES
-		('cs2','assigned','s2','IS201','Programming',2,2,4),('cs1','assigned','s1','IS101','Introduction',1,1,3);
+		INSERT INTO curriculum_subject (id,curriculum_id,subject_id,subject_code,subject_name,year_level,semester,units, teacher_id) VALUES
+		('cs2','assigned','s2','IS201','Programming',2,2,4, 'fixture-teacher'),('cs1','assigned','s1','IS101','Introduction',1,1,3, 'fixture-teacher');
 		INSERT INTO student(id,user_id,birth_date,sex) VALUES ('MA-001','u','2000-01-01','female'),('MA-002','other','2000-01-01','female');
 		INSERT INTO enrollment (id,student_id,curriculum_id,section,school_year_start,semester,year_level) VALUES
 		('own','MA-001','assigned','A',2026,1,1),('foreign','MA-002','new','B',2026,1,1);
@@ -67,6 +70,10 @@ function fixture(t) {
 		'#lib/components/Table/TableValues.js': { MAX_ITEMS_PER_PAGE: 20 },
 		'#lib/server/filters.js': { schemaFilters: () => ({ filters: {}, where: undefined }) }
 	};
+	dependencies['#lib/server/teacher-assignments.js'] = loadModule(
+		'src/lib/server/teacher-assignments.ts',
+		dependencies
+	);
 	dependencies['#lib/server/curriculum.js'] = loadModule(
 		'src/lib/server/curriculum.ts',
 		dependencies

@@ -50,6 +50,9 @@ test('account actions enforce role boundaries, revoke sessions, ban/unban, and p
 	t.after(() => sqlite.close());
 	const db = drizzle(sqlite, { schema });
 	migrate(db, { migrationsFolder: 'drizzle' });
+	sqlite.exec(
+		"INSERT INTO user(id,name,first_name,last_name,email,role) VALUES ('fixture-teacher','Fixture Teacher','Fixture','Teacher','fixture-teacher@example.invalid','teacher');"
+	);
 	const baseURL = 'http://localhost:3000';
 	const auth = betterAuth({
 		baseURL,
@@ -255,8 +258,8 @@ test('account actions enforce role boundaries, revoke sessions, ban/unban, and p
 		INSERT INTO enrollment(id,student_id,curriculum_id,section,school_year_start,semester,year_level)
 		VALUES('e','MA','c','A',2026,1,1);
 		UPDATE student SET enrollment_id='e';
-		INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade,added_by)
-		VALUES('es','e','s','extra','IS101','Introduction',3,2.5,'${target.user.id}');
+		INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade,added_by, teacher_id)
+		VALUES('es','e','s','extra','IS101','Introduction',3,2.5,'${target.user.id}', 'fixture-teacher');
 	`);
 	db.insert(schema.notification)
 		.values({

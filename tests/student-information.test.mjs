@@ -66,6 +66,9 @@ async function fixture(t) {
 	t.after(() => sqlite.close());
 	const db = drizzle(sqlite, { schema });
 	migrate(db, { migrationsFolder: 'drizzle' });
+	sqlite.exec(
+		"INSERT INTO user(id,name,first_name,last_name,email,role) VALUES ('fixture-teacher','Fixture Teacher','Fixture','Teacher','fixture-teacher@example.invalid','teacher');"
+	);
 	sqlite.pragma('foreign_keys=ON');
 	const auth = betterAuth({
 		baseURL: 'http://localhost:3000',
@@ -98,7 +101,7 @@ async function fixture(t) {
 		INSERT INTO enrollment(id,student_id,curriculum_id,section,school_year_start,semester,year_level) VALUES('e','MA-202610-000001','c','A',2026,1,1);
 		UPDATE student SET enrollment_id='e';
 		INSERT INTO subject(id,code,name) VALUES('s','IS101','Subject');
-		INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade) VALUES('es','e','s','extra','IS101','Snapshot',2.5,1.25);
+		INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade, teacher_id) VALUES('es','e','s','extra','IS101','Snapshot',2.5,1.25, 'fixture-teacher');
 	`);
 	for (const [id, identifier, value] of [
 		['reset', 'reset-password:target-token', target.id],

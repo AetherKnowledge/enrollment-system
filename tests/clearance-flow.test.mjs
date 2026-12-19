@@ -81,6 +81,9 @@ function fixture(t) {
 	t.after(() => sqlite.close());
 	const db = drizzle(sqlite, { schema });
 	migrate(db, { migrationsFolder: 'drizzle' });
+	sqlite.exec(
+		"INSERT INTO user(id,name,first_name,last_name,email,role) VALUES ('fixture-teacher','Fixture Teacher','Fixture','Teacher','fixture-teacher@example.invalid','teacher');"
+	);
 	sqlite.exec(`INSERT INTO user(id,name,first_name,last_name,email,role,setup_complete) VALUES ('s','Student','Student','','s@example.invalid','student',1),('other','Other','Other','','other@example.invalid','student',1),('staff','Registrar','Registrar','','r@example.invalid','registrar',1);
 	INSERT INTO student(id,user_id,birth_date,sex) VALUES ('MA-001','s','2000-01-01','female'),('MA-002','other','2000-01-01','female');
 	INSERT INTO program(id,code,name) VALUES ('p','BSIS','Information Systems');
@@ -89,7 +92,7 @@ function fixture(t) {
 	INSERT INTO enrollment(id,student_id,curriculum_id,section,school_year_start,semester,year_level,finalized_grades) VALUES ('e','MA-001','c','A',2025,2,1,1);
 	UPDATE student SET enrollment_id='e' WHERE user_id='s';
 	INSERT INTO subject(id,code,name) VALUES ('sub','IS101','Information Systems');
-	INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade) VALUES ('es','e','sub','extra','IS101','Information Systems',3,1.5);`);
+	INSERT INTO enrollment_subject(id,enrollment_id,subject_id,source,subject_code,subject_name,units,grade, teacher_id) VALUES ('es','e','sub','extra','IS101','Information Systems',3,1.5, 'fixture-teacher');`);
 	const revision = crypto.randomUUID(),
 		config = definition();
 	db.insert(schema.clearanceTemplate)
@@ -246,6 +249,7 @@ function fixture(t) {
 		'$app/paths': { resolve: (x) => x },
 		'$app/env/private': { ORIGIN: 'http://localhost' }
 	});
+	deps['#lib/server/teacher-assignments.js'] = load('src/lib/server/teacher-assignments.ts', deps);
 	const plan = load('src/lib/server/enrollment.ts', {
 		...deps,
 		'#lib/subject-prerequisites.js': load('src/lib/subject-prerequisites.ts', {
@@ -288,7 +292,7 @@ function fixture(t) {
 			schoolYearStart: 2026,
 			semester: 1,
 			yearLevel: 2,
-			subjects: [{ id: 'sub', units: 3 }]
+			subjects: [{ id: 'sub', units: 3, teacherId: 'fixture-teacher' }]
 		})
 	};
 }

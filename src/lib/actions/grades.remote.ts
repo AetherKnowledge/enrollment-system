@@ -18,7 +18,6 @@ import {
 	createMeetingRequestEmail
 } from '#lib/server/email/templates.js';
 import {
-	canEditEnrollmentGrades,
 	canDropEnrollment,
 	canFinalizeEnrollmentGrades,
 	getEnrollmentGradeLockReason,
@@ -29,7 +28,7 @@ import { getClearancePolicy } from '#lib/server/clearance-settings.js';
 import { resolve } from '$app/paths';
 import { ORIGIN } from '$app/env/private';
 import { error } from '@sveltejs/kit';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 const grade = z.number().min(1).max(5).nullable();
@@ -284,37 +283,41 @@ const updateGradesSchema = z.object({
 
 export const updateEnrollmentGrades = command(updateGradesSchema, (data) => {
 	const { locals } = getRequestEvent();
-	validateUser(locals, [Role.ADMIN, Role.REGISTRAR]);
+	validateUser(locals, [Role.TEACHER]);
+	const teacherId = locals.user.id;
 	if (new Set(data.grades.map((subject) => subject.id)).size !== data.grades.length)
 		error(400, 'Each subject can only appear once.');
 
 	return db.transaction(
 		(tx) => {
+			const assigned = tx
+				.select({ id: enrollmentSubject.id })
+				.from(enrollmentSubject)
+				.where(
+					and(
+						eq(enrollmentSubject.enrollmentId, data.enrollmentId),
+						eq(enrollmentSubject.teacherId, teacherId),
+						inArray(
+							enrollmentSubject.id,
+							data.grades.map((subject) => subject.id)
+						)
+					)
+				)
+				.all();
+			if (assigned.length !== data.grades.length)
+				error(403, 'You can edit grades only for subjects assigned to you.');
 			const record = getStudentEnrollment(tx, data.userId, data.enrollmentId);
 			if (record.enrollment.revision !== data.revision)
 				error(409, 'Enrollment changed. Reload before saving grades.');
-			const lockReason = getEnrollmentGradeLockReason(record);
-			if (lockReason) error(409, lockReason);
-			if (!canEditEnrollmentGrades(locals.user.role, record))
-				error(
-					409,
-					'Registrars can edit only the current enrollment. Refresh the page to continue.'
-				);
+			if (record.enrollment.finalizedGrades) error(409, 'Grades are already finalized.');
+			if (
+				record.enrollment.status !== 'enrolled' ||
+				record.student.currentEnrollmentId !== record.enrollment.id
+			)
+				error(409, 'Grades can be edited only for the current active enrollment.');
 
 			for (const subject of data.grades) {
-				const existing = tx
-					.select({ id: enrollmentSubject.id })
-					.from(enrollmentSubject)
-					.where(
-						and(
-							eq(enrollmentSubject.id, subject.id),
-							eq(enrollmentSubject.enrollmentId, record.enrollment.id)
-						)
-					)
-					.get();
-				if (!existing) error(400, 'A selected subject does not belong to this enrollment.');
-
-				// Compare the original grade to avoid overwriting another staff member's changes.
+				// Compare the original grade to avoid overwriting a more recent edit.
 				const updated = tx
 					.update(enrollmentSubject)
 					.set({ grade: subject.grade })
@@ -339,7 +342,11 @@ export const updateEnrollmentGrades = command(updateGradesSchema, (data) => {
 				.set({ revision: sql`${enrollment.revision} + 1` })
 				.where(eq(enrollment.id, record.enrollment.id))
 				.run();
-			return { success: true, grades: data.grades.map(({ id, grade }) => ({ id, grade })) };
+			return {
+				success: true,
+				revision: data.revision + 1,
+				grades: data.grades.map(({ id, grade }) => ({ id, grade }))
+			};
 		},
 		{ behavior: 'immediate' }
 	);

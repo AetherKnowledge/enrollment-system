@@ -50,6 +50,9 @@ function fixture(t) {
 	t.after(() => sqlite.close());
 	const db = drizzle(sqlite, { schema });
 	migrate(db, { migrationsFolder: 'drizzle' });
+	sqlite.exec(
+		"INSERT INTO user(id,name,first_name,last_name,email,role) VALUES ('fixture-teacher','Fixture Teacher','Fixture','Teacher','fixture-teacher@example.invalid','teacher');"
+	);
 	sqlite.pragma('foreign_keys=ON');
 	const locals = { user: { role: 'admin' }, session: {} };
 	const dependencies = {
@@ -67,6 +70,10 @@ function fixture(t) {
 		'#lib/components/Table/TableValues.js': { MAX_ITEMS_PER_PAGE: 10 },
 		'#lib/server/filters.js': { schemaFilters: () => ({ filters: {}, where: undefined }) }
 	};
+	dependencies['#lib/server/teacher-assignments.js'] = load(
+		'src/lib/server/teacher-assignments.ts',
+		dependencies
+	);
 	dependencies['#lib/server/curriculum.js'] = load('src/lib/server/curriculum.ts', dependencies);
 	db.insert(schema.program).values({ id: 'p', code: 'BSIS', name: 'Information Systems' }).run();
 	return {
@@ -94,10 +101,52 @@ test('only admins can change curriculum prerequisite rules', async (t) => {
 
 const placement = (subjectId, yearLevel, semester, prerequisiteIds = []) => ({
 	subjectId,
+	teacherId: 'fixture-teacher',
 	yearLevel,
 	semester,
 	units: 3,
 	prerequisiteIds
+});
+
+test('curriculum subjects require a valid teacher and keep the assignment when published', async (t) => {
+	const f = fixture(t);
+	f.sqlite.exec(`
+		INSERT INTO user(id, name, first_name, last_name, email, role) VALUES
+			('teacher', 'Test Teacher', 'Test', 'Teacher', 'teacher@example.com', 'teacher'),
+			('registrar', 'Test Registrar', 'Test', 'Registrar', 'registrar@example.com', 'registrar');
+	`);
+	const subject = await f.subject.createSubject({ code: 'ASSIGN', name: 'Assigned subject' });
+	const input = {
+		name: 'Assignments',
+		programCode: 'BSIS',
+		subjects: [{ ...placement(subject.id, 1, 1), teacherId: 'teacher' }]
+	};
+	await assert.rejects(
+		f.curriculum.createCurriculum({
+			...input,
+			subjects: [{ ...input.subjects[0], teacherId: 'registrar' }]
+		}),
+		{ status: 400 }
+	);
+	const { id } = await f.curriculum.createCurriculum(input);
+	const [entry] = f.helpers.getCurriculum(id).entries;
+	assert.equal(entry.teacherName, 'Test Teacher');
+	await assert.rejects(
+		f.curriculum.updateCurriculum({
+			id,
+			subjects: [{ ...input.subjects[0], id: entry.id, teacherId: null }]
+		})
+	);
+	await f.curriculum.updateCurriculum({
+		id,
+		subjects: [{ ...input.subjects[0], id: entry.id, teacherId: 'fixture-teacher' }]
+	});
+	await f.curriculum.activateCurriculum(id);
+	assert.equal(f.helpers.getCurriculum(id).entries[0].teacherId, 'fixture-teacher');
+	await assert.rejects(
+		f.curriculum.updateCurriculum({ id, subjects: [{ ...input.subjects[0], id: entry.id }] }),
+		{ status: 409 }
+	);
 });
 
 test('curricula own independent rules; published versions stay frozen after catalog and draft edits', async (t) => {
@@ -215,8 +264,9 @@ test('migration scopes existing global rules to every applicable curriculum and 
 		INSERT INTO subject_prerequisite VALUES('b','a');
 	`);
 	const before = sqlite.prepare('SELECT * FROM curriculum_subject ORDER BY id').all();
-	migrate(db, { migrationsFolder: 'drizzle' });
-	migrate(db, { migrationsFolder: 'drizzle' });
+	const throughPrerequisites = migrationConfigThrough(t, 39);
+	migrate(db, throughPrerequisites);
+	migrate(db, throughPrerequisites);
 	assert.deepEqual(
 		sqlite.prepare('SELECT * FROM curriculum_prerequisite ORDER BY curriculum_id').all(),
 		[
@@ -234,7 +284,53 @@ test('migration scopes existing global rules to every applicable curriculum and 
 	assert.equal(sqlite.prepare('SELECT count(*) AS n FROM curriculum_prerequisite').get().n, 2);
 	sqlite.exec('DELETE FROM curriculum_prerequisite');
 	sqlite.exec(rollback);
+	migrate(db, throughPrerequisites);
+	assert.deepEqual(sqlite.pragma('foreign_key_check'), []);
+});
+
+test('teacher assignment migration requires empty subject tables and enforces non-null assignments', (t) => {
+	const sqlite = new Database(':memory:');
+	t.after(() => sqlite.close());
+	const db = drizzle(sqlite);
+	migrate(db, migrationConfigThrough(t, 42));
+	sqlite.pragma('foreign_keys=ON');
+	sqlite.exec(`
+		INSERT INTO user(id, name, first_name, last_name, email, role) VALUES
+			('teacher', 'Test Teacher', 'Test', 'Teacher', 'teacher@example.com', 'teacher');
+		INSERT INTO program(id,code,name) VALUES('p','BSIS','Information Systems');
+		INSERT INTO curriculum(id,program_code,name) VALUES('c','BSIS','Original');
+		INSERT INTO subject(id,code,name) VALUES('a','BASIC','Basic');
+		INSERT INTO curriculum_subject(id,curriculum_id,subject_id,year_level,semester,units,subject_code,subject_name)
+		VALUES('entry','c','a',1,1,3,'BASIC','Basic');
+	`);
+	const readSubject = () => sqlite.prepare('SELECT * FROM curriculum_subject').get();
+	assert.throws(
+		() => migrate(db, { migrationsFolder: 'drizzle' }),
+		(error) => /reset_subject_data_before_migrating/.test(error.cause?.message)
+	);
+	assert.equal(readSubject().id, 'entry');
+	sqlite.exec('DELETE FROM curriculum_subject');
 	migrate(db, { migrationsFolder: 'drizzle' });
+	const insert = `INSERT INTO curriculum_subject(id,curriculum_id,subject_id,year_level,semester,units,subject_code,subject_name,teacher_id)
+	VALUES('entry','c','a',1,1,3,'BASIC','Basic',?)`;
+	assert.throws(() => sqlite.prepare(insert).run(null), /NOT NULL constraint failed/);
+	sqlite.prepare(insert).run('teacher');
+	const rollback = readFileSync('drizzle/rollback/0043_subject_teacher_assignments.sql', 'utf8');
+	assert.throws(() => sqlite.exec(rollback), /CHECK constraint failed/);
+	sqlite.exec('ROLLBACK');
+	assert.equal(readSubject().teacher_id, 'teacher');
+	sqlite.exec('DELETE FROM curriculum_subject');
+	sqlite.exec(rollback);
+	assert.equal(
+		sqlite.pragma('table_info(curriculum_subject)').some((column) => column.name === 'teacher_id'),
+		false
+	);
+	migrate(db, { migrationsFolder: 'drizzle' });
+	assert.equal(
+		sqlite.pragma('table_info(curriculum_subject)').find((column) => column.name === 'teacher_id')
+			.notnull,
+		1
+	);
 	assert.deepEqual(sqlite.pragma('foreign_key_check'), []);
 });
 

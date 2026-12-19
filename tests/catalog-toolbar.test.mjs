@@ -33,13 +33,13 @@ test('catalog toolbar debounces searches, combines filters and preserves newer e
 			import {page} from './state.svelte.js';
 			import z from 'zod';
 			import {readFilterValues} from '${path.resolve('src/lib/components/Filter/fields.ts').replaceAll('\\', '/')}';
-			const schema=z.object({name:z.string().optional(), description:z.string().nullable().optional(), isActive:z.boolean().optional(), yearLevel:z.number().int().min(1).max(4).optional(), dateApplied:z.date().optional(), category:z.enum(['Core','Elective']).optional()});
+			const schema=z.object({name:z.string().optional(), description:z.string().nullable().optional(), isActive:z.boolean().optional(), yearLevel:z.number().int().min(1).max(4).optional(), dateApplied:z.date().optional(), category:z.enum(['Core','Elective']).optional(), curriculumId:z.string().meta({title:'Curriculum',filterControl:'searchable-select'})});
 			let visible = $state(true);
 			</script>
 			<button onclick={() => visible = !visible}>Toggle toolbar</button>
 			{#if visible}<Toolbar search={page.url.searchParams.get('q') ?? ''}
 			status={page.url.searchParams.get('status') ?? 'all'} placeholder="Search records" searchLabel="Search records"
-			filterSchema={schema} filters={readFilterValues(schema, page.url.searchParams)} statusOptions={[{value:'all',label:'All statuses'}, {value:'active',label:'Active'}, {value:'inactive',label:'Inactive'}]}>
+			filterSchema={schema} filters={readFilterValues(schema, page.url.searchParams)} filterOptions={{curriculumId:[{value:'curr-2026',label:'BSIS · 2026 Curriculum'}]}} statusOptions={[{value:'all',label:'All statuses'}, {value:'active',label:'Active'}, {value:'inactive',label:'Inactive'}]}>
 			<button type="button">New record</button></Toolbar>{/if}`
 	};
 	let server;
@@ -152,6 +152,8 @@ test('catalog toolbar debounces searches, combines filters and preserves newer e
 		await page.getByLabel('Date applied start date').fill('2026-10-08');
 		await page.getByLabel('Date applied end date').fill('2026-10-09');
 		await page.getByLabel('Category').selectOption('Elective');
+		await page.getByRole('button', { name: 'Curriculum', exact: true }).click();
+		await page.getByRole('button', { name: 'BSIS · 2026 Curriculum', exact: true }).click();
 		await page.clock.fastForward(399);
 		assert.equal((await calls()).length, count);
 		await page.clock.fastForward(1);
@@ -164,7 +166,8 @@ test('catalog toolbar debounces searches, combines filters and preserves newer e
 		assert.equal(parameters.get('filter.dateApplied.min'), '2026-10-08');
 		assert.equal(parameters.get('filter.dateApplied.max'), '2026-10-09');
 		assert.equal(parameters.get('filter.category'), 'Elective');
-		await expect(page.getByRole('button', { name: /^Filters/ })).toContainText('6');
+		assert.equal(parameters.get('filter.curriculumId'), 'curr-2026');
+		await expect(page.getByRole('button', { name: /^Filters/ })).toContainText('7');
 		await name.fill('Biology');
 		await page.clock.fastForward(500);
 		assert.equal((await calls()).length, count);

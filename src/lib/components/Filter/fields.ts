@@ -2,6 +2,7 @@ import z from 'zod';
 
 export type FilterSchema = z.ZodObject<Record<string, z.ZodType>>;
 export type FilterValues = Record<string, string>;
+export type FilterOptions = Record<string, (string | { value: string; label: string })[]>;
 export type FilterField = {
 	key: string;
 	label: string;
