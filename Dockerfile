@@ -11,7 +11,8 @@ RUN corepack prepare pnpm@11.9.0 --activate
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
-RUN pnpm install --frozen-lockfile
+# Use the base image's Node headers when compiling native dependencies.
+RUN npm_config_nodedir=/usr/local pnpm install --frozen-lockfile
 
 COPY . .
 RUN pnpm build
@@ -37,6 +38,7 @@ COPY --from=build --chown=node:node /app/src/lib/server/db ./src/lib/server/db
 COPY --from=build --chown=node:node /app/src/lib/schema.ts ./src/lib/schema.ts
 COPY --from=build --chown=node:node /app/src/lib/email.ts ./src/lib/email.ts
 COPY --from=build --chown=node:node /app/src/lib/Roles.ts ./src/lib/Roles.ts
+COPY --from=build --chown=node:node /app/src/lib/auth-permissions.ts ./src/lib/auth-permissions.ts
 COPY --from=build --chown=node:node /app/src/lib/server/auth-names.ts ./src/lib/server/auth-names.ts
 COPY --from=build --chown=node:node /app/src/lib/server/secrets.ts ./src/lib/server/secrets.ts
 COPY --from=build --chown=node:node /app/src/lib/person-name.ts ./src/lib/person-name.ts

@@ -47,6 +47,8 @@ function start(runtime, overrides = {}) {
 			BETTER_AUTH_SECRET: 'container-seed-test-secret-for-local-testing-only',
 			INITIAL_ADMIN_EMAIL: 'seed.admin@example.com',
 			INITIAL_ADMIN_PASSWORD: 'SeedTestPassword123',
+			INITIAL_TEACHER_EMAIL: '',
+			INITIAL_TEACHER_PASSWORD: '',
 			...overrides
 		}
 	});
@@ -66,35 +68,48 @@ test('startup tolerates seed loading and execution failures, retries, then skips
 	const runtime = runtimeFixture(t);
 	cpSync('drizzle', path.join(runtime, 'drizzle'), { recursive: true });
 	cpSync('scripts', path.join(runtime, 'scripts'), { recursive: true });
-	const email = path.join(runtime, 'src/lib/email.ts');
-	renameSync(email, email + '.hidden');
+	const permissions = path.join(runtime, 'src/lib/auth-permissions.ts');
+	renameSync(permissions, permissions + '.hidden');
 	const missingModule = start(runtime);
 	assert.equal(missingModule.status, 0, missingModule.stderr);
 	assert.match(missingModule.stderr, /ERR_MODULE_NOT_FOUND/);
+	assert.match(missingModule.stderr, /auth-permissions\.ts/);
 	assert.match(missingModule.stderr, /Continuing startup/);
-	renameSync(email + '.hidden', email);
+	renameSync(permissions + '.hidden', permissions);
 
-	const failedSeed = start(runtime, { INITIAL_ADMIN_PASSWORD: 'short' });
-	assert.equal(failedSeed.status, 0, failedSeed.stderr);
-	assert.match(failedSeed.stderr, /Seeding failed:/);
-	assert.match(failedSeed.stderr, /Continuing startup/);
 	const sqlite = new Database(path.join(runtime, 'seed.sqlite'));
 	try {
+		sqlite.exec(`
+			CREATE TRIGGER fail_seed_admin BEFORE INSERT ON user
+			BEGIN SELECT RAISE(ABORT, 'Test seed write failure'); END
+		`);
+		const failedSeed = start(runtime);
+		assert.equal(failedSeed.status, 0, failedSeed.stderr);
+		assert.match(failedSeed.stderr, /Seeding failed:/);
+		assert.match(failedSeed.stderr, /Continuing startup/);
 		assert.equal(sqlite.prepare('SELECT seeded FROM system_settings WHERE id = 1').get().seeded, 0);
 		assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM user').get().count, 0);
+		sqlite.exec('DROP TRIGGER fail_seed_admin');
 
 		const retry = start(runtime);
 		assert.equal(retry.status, 0, retry.stderr);
 		assert.match(retry.stdout, /Seeding complete!/);
 		assert.equal(sqlite.prepare('SELECT seeded FROM system_settings WHERE id = 1').get().seeded, 1);
 		assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM user').get().count, 1);
-		assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM applicant').get().count, 20);
+		assert.deepEqual(sqlite.prepare('SELECT role, setup_complete FROM user').get(), {
+			role: 'admin',
+			setup_complete: 1
+		});
+		assert.ok(sqlite.prepare('SELECT COUNT(*) AS count FROM program').get().count > 0);
+		assert.ok(sqlite.prepare('SELECT COUNT(*) AS count FROM subject').get().count > 0);
+		assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM student').get().count, 0);
 		assert.deepEqual(sqlite.pragma('foreign_key_check'), []);
 
-		const completed = start(runtime, { INITIAL_ADMIN_PASSWORD: 'short' });
+		const completed = start(runtime, { INITIAL_ADMIN_EMAIL: 'second.admin@example.com' });
 		assert.equal(completed.status, 0, completed.stderr);
 		assert.match(completed.stdout, /Database already seeded; skipping/);
 		assert.doesNotMatch(completed.stderr, /Continuing startup/);
+		assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM user').get().count, 1);
 	} finally {
 		sqlite.close();
 	}
