@@ -35,7 +35,8 @@ import { validCorners } from '#lib/clearance/clearance.js';
 import {
 	getSubmission,
 	submissionInfo,
-	requestClearanceEnrollment,
+	requestClearanceReview,
+	requestNextEnrollment,
 	rejectClearanceSubmission
 } from '#lib/server/clearance-workflow.js';
 import { uploadStudentClearance } from '#lib/server/clearance-upload.js';
@@ -122,12 +123,22 @@ export const uploadClearance = form(
 		}
 	}
 );
-export const requestEnrollment = command(
+export const sendClearanceForReview = command(
 	z.object({ submissionId: z.string().uuid() }).strict(),
 	async ({ submissionId }) => {
 		const { locals } = getRequestEvent();
 		validateUser(locals, [Role.STUDENT]);
-		const result = requestClearanceEnrollment(db, locals.user.id, submissionId);
+		const result = requestClearanceReview(db, locals.user.id, submissionId);
+		await getStudentClearance().refresh();
+		return result;
+	}
+);
+export const requestEnrollment = command(
+	z.object({ enrollmentId: z.string().min(1) }).strict(),
+	async ({ enrollmentId }) => {
+		const { locals } = getRequestEvent();
+		validateUser(locals, [Role.STUDENT]);
+		const result = requestNextEnrollment(db, locals.user.id, enrollmentId);
 		await getStudentClearance().refresh();
 		return result;
 	}

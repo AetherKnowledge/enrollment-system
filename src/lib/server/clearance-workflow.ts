@@ -1,5 +1,5 @@
 import { error } from '@sveltejs/kit';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, or, sql } from 'drizzle-orm';
 import {
 	clearanceSubmission,
 	clearanceTemplate,
@@ -61,11 +61,7 @@ export function requireClearanceEnrollment(
 		error(409, 'Clearance requires the current, active enrollment with finalized grades.');
 	return record;
 }
-export function requestClearanceEnrollment(
-	database: typeof db,
-	userId: string,
-	submissionId: string
-) {
+export function requestClearanceReview(database: typeof db, userId: string, submissionId: string) {
 	return database.transaction(
 		(tx) => {
 			const submission = tx
@@ -84,7 +80,7 @@ export function requestClearanceEnrollment(
 			)
 				error(
 					409,
-					'Upload clearance with passing template, office and writing-presence checks before requesting enrollment.'
+					'Upload clearance with passing template, office and writing-presence checks before requesting review.'
 				);
 			const template = tx.select().from(clearanceTemplate).where(eq(clearanceTemplate.id, 1)).get();
 			if (template?.revision !== submission.templateRevision)
@@ -92,6 +88,31 @@ export function requestClearanceEnrollment(
 			tx.update(clearanceSubmission)
 				.set({ status: 'requested', requestedAt: new Date() })
 				.where(eq(clearanceSubmission.id, submission.id))
+				.run();
+			return { success: true };
+		},
+		{ behavior: 'immediate' }
+	);
+}
+export function requestNextEnrollment(database: typeof db, userId: string, enrollmentId: string) {
+	return database.transaction(
+		(tx) => {
+			const record = getStudentEnrollment(tx, userId, enrollmentId);
+			const current = record.enrollment;
+			if (
+				record.student.currentEnrollmentId !== current.id ||
+				!record.user.setupComplete ||
+				current.status !== 'completed' ||
+				!current.finalizedGrades ||
+				!current.submittedClearance
+			)
+				error(409, 'The Registrar must verify clearance for your current enrollment first.');
+			if (current.enrollmentRequestedAt) return { success: true };
+			const documentBlock = documentUploadBlock(tx, userId, current);
+			if (documentBlock) error(409, documentBlock);
+			tx.update(enrollment)
+				.set({ enrollmentRequestedAt: new Date() })
+				.where(eq(enrollment.id, current.id))
 				.run();
 			return { success: true };
 		},
@@ -113,10 +134,7 @@ export function verifyClearanceSubmission(
 		!submission.requestedAt ||
 		!clearanceCanSubmit(submission.report)
 	)
-		error(
-			409,
-			'Review the current student enrollment request and uploaded clearance before verifying.'
-		);
+		error(409, 'Review the current clearance submission before verifying.');
 	if (clearanceNeedsIdentityReview(submission.report) && !identityConfirmed)
 		error(
 			409,
@@ -177,21 +195,19 @@ export function rejectClearanceSubmission(
 	);
 }
 export function clearanceRequests(database: Database) {
-	if (!getClearancePolicy(database).automatedClearanceVerificationEnabled) return [];
+	const online = getClearancePolicy(database).automatedClearanceVerificationEnabled;
 	return database
 		.select({
-			id: clearanceSubmission.id,
 			userId: user.id,
 			name: user.name,
 			studentId: studentData.studentId,
 			enrollmentId: enrollment.id,
 			schoolYearStart: enrollment.schoolYearStart,
 			semester: enrollment.semester,
-			status: clearanceSubmission.status,
-			requestedAt: clearanceSubmission.requestedAt
+			enrollmentRequestedAt: enrollment.enrollmentRequestedAt
 		})
-		.from(clearanceSubmission)
-		.innerJoin(enrollment, eq(enrollment.id, clearanceSubmission.enrollmentId))
+		.from(enrollment)
+		.leftJoin(clearanceSubmission, eq(enrollment.id, clearanceSubmission.enrollmentId))
 		.innerJoin(
 			studentData,
 			and(
@@ -202,10 +218,19 @@ export function clearanceRequests(database: Database) {
 		.innerJoin(user, eq(user.id, studentData.userId))
 		.where(
 			and(
-				sql`${clearanceSubmission.status} IN ('requested','verified')`,
-				sql`${enrollment.status} NOT IN ('dropped','voided')`
+				eq(enrollment.finalizedGrades, true),
+				sql`${enrollment.status} NOT IN ('dropped','voided')`,
+				or(
+					and(eq(enrollment.submittedClearance, true), isNotNull(enrollment.enrollmentRequestedAt)),
+					online
+						? and(
+								eq(enrollment.submittedClearance, false),
+								eq(clearanceSubmission.status, 'requested')
+							)
+						: undefined
+				)
 			)
 		)
-		.orderBy(clearanceSubmission.requestedAt)
+		.orderBy(sql`coalesce(${enrollment.enrollmentRequestedAt}, ${clearanceSubmission.requestedAt})`)
 		.all();
 }

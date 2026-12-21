@@ -1,0 +1,1 @@
+ALTER TABLE `enrollment` ADD `enrollment_requested_at` integer;

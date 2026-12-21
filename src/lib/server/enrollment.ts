@@ -247,10 +247,7 @@ export function getEnrollmentPlan(database: typeof db | Transaction, data: Enrol
 			clearance &&
 			(clearance.status !== 'verified' || !clearance.requestedAt)
 		)
-			error(
-				409,
-				'The student must request enrollment and staff must verify the uploaded clearance first.'
-			);
+			error(409, 'The student must send clearance for review and staff must verify it first.');
 		const concerns = getGradeConcerns(
 			database
 				.select({ grade: enrollmentSubject.grade })

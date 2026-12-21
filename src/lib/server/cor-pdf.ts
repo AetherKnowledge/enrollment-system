@@ -90,6 +90,7 @@ export function createCORPdf(
 					'center'
 				);
 				text('CERTIFICATE OF REGISTRATION (COR)', left, 104, width, true, 12, 'center');
+				text(`Serial No. ${record.serialNumber}`, left, 120, width, true, 9, 'center');
 				y = 135;
 				if (continued) {
 					text(`Student ID: ${record.student.studentId} | Continued`, left, y, width, true, 9);
@@ -211,13 +212,17 @@ export function createCORPdf(
 				title: wrap(notice.title, width, true, 8.5),
 				lines: notice.lines.flatMap((line) => wrap(line, width, false, 8.5))
 			}));
-			// Keep the complete funding notice together, below the subject list.
-			const noticeHeight = notices.reduce(
-				(height, notice) => height + (notice.title.length + notice.lines.length) * 12 + 8,
-				0
-			);
+			// Keep both funding notices together below the subjects.
+			const noticeGap = 8;
+			const noticeHeight =
+				notices.reduce(
+					(height, notice) => height + (notice.title.length + notice.lines.length) * 12,
+					0
+				) +
+				(notices.length - 1) * noticeGap;
 			if (y + noticeHeight > bottom) newPage();
-			for (const notice of notices) {
+			for (const [index, notice] of notices.entries()) {
+				if (index > 0) y += noticeGap;
 				for (const line of notice.title) {
 					text(line, left, y, width, true, 8.5);
 					y += 12;
@@ -226,7 +231,6 @@ export function createCORPdf(
 					text(line, left, y, width, false, 8.5);
 					y += 12;
 				}
-				y += 8;
 			}
 			const pages = doc.bufferedPageRange();
 			const issued = new Intl.DateTimeFormat('en-PH', {

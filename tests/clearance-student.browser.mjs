@@ -32,14 +32,14 @@ test(
 					'export const resolve=(route,params={})=>route.replace(/\\[([^\\]]+)\\]/g,(_,key)=>encodeURIComponent(params[key]));',
 				'scan.js': `export async function loadUpload(){const image=new Image();image.src='/reference.jpg';await image.decode();const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;canvas.getContext('2d').drawImage(image,0,0);return canvas;}export const detectBorder=()=>[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}];`,
 				'actions.svelte.js': `import {error} from '@sveltejs/kit';const state=$state({current:{id:'e',revision:0,status:'enrolled',finalizedGrades:false,submittedClearance:false,semester:2,schoolYearStart:2025},template:{revision:'template',definition:{semester:'2',schoolYear:'2025-2026',personalFields:[{field:'studentName'},{field:'studentNumber'}],officeRows:[{cleared:{},signature:{}}]}},submission:null});
-			window.paperMode=()=>{state.automatedClearanceVerificationEnabled=false;state.current.finalizedGrades=true;state.current.submittedClearance=false;state.submission=null;};window.paperApproved=()=>{state.current.submittedClearance=true;};window.finalize=()=>{state.current.finalizedGrades=true;};window.checkPasses=false;window.identityReview=false;window.uploads=[];window.requests=[];window.failUpload=false;window.setTemplateTerm=(semester,schoolYear)=>{state.template.definition={semester,schoolYear,personalFields:[{field:"studentName"},{field:"studentNumber"}],officeRows:[{cleared:{},signature:{}}]};};
+			window.paperMode=()=>{state.automatedClearanceVerificationEnabled=false;state.current.finalizedGrades=true;state.current.submittedClearance=false;state.submission=null;};window.paperApproved=()=>{state.current.submittedClearance=true;state.current.status='completed';};window.finalize=()=>{state.current.finalizedGrades=true;};window.checkPasses=false;window.identityReview=false;window.uploads=[];window.requests=[];window.failUpload=false;window.setTemplateTerm=(semester,schoolYear)=>{state.template.definition={semester,schoolYear,personalFields:[{field:"studentName"},{field:"studentNumber"}],officeRows:[{cleared:{},signature:{}}]};};
 			window.missingOfficeBoxes=()=>{state.template.definition.officeRows=[];};window.restoreOfficeBoxes=()=>{state.template.definition.officeRows=[{cleared:{},signature:{}}];};window.reject=()=>{state.submission.status='rejected';state.submission.rejectionReason='Please complete the Library signature.';};window.drop=()=>{state.current.status='dropped';};window.restoreEnrollment=()=>{state.current.status='enrolled';};
-			window.outdateIdentity=()=>{window.savedIdentity=state.submission.report.identity;state.submission.report.identity='deferred';};window.restoreIdentity=()=>{state.submission.report.identity=window.savedIdentity;};window.outdate=()=>{delete state.submission.report.officeCheckVersion;};window.restoreChecks=()=>{state.submission.report.officeCheckVersion=2;};window.verify=()=>{state.submission.status='verified';state.current.submittedClearance=true;};
-			window.newTerm=()=>{state.current={...state.current,id:'next',finalizedGrades:false,submittedClearance:false};state.submission=null;};
+			window.outdateIdentity=()=>{window.savedIdentity=state.submission.report.identity;state.submission.report.identity='deferred';};window.restoreIdentity=()=>{state.submission.report.identity=window.savedIdentity;};window.outdate=()=>{delete state.submission.report.officeCheckVersion;};window.restoreChecks=()=>{state.submission.report.officeCheckVersion=2;};window.verify=()=>{state.submission.status='verified';state.current.submittedClearance=true;state.current.status='completed';};
+			window.newTerm=()=>{state.current={...state.current,id:'next',status:'enrolled',finalizedGrades:false,submittedClearance:false,enrollmentRequestedAt:null};state.submission=null;};
 			const check=(verdict)=>({label:'Upload: Printed form',verdict,detail:'Uploaded document evidence'});
 			export function getStudentClearance(){return {get current(){return state;}};}
 			export const uploadClearance={fields:new Proxy({}, {get:(_,name)=>({as:(type,value)=>({name,type,...(value===undefined?{}:{value})})})}),enhance:callback=>({onsubmit:async event=>{event.preventDefault();const element=event.currentTarget;let result;await callback({element,get result(){return result;},submit:async()=>{if(window.transportFailure)throw Error('PRIVATE connection details');if(window.largeUpload)error(413,'PRIVATE proxy details');if(window.failUpload){result={success:false,report:null,submission:null,failure:{code:'CLR-UPLOAD',message:'The system could not store your clearance file. Try again later or contact the Registrar.',refreshRequired:false}};return true;}if(window.deferUpload)await new Promise(resolve=>window.finishUpload=resolve);const data=new FormData(element);window.uploads.push({name:data.get('file')?.name,corners:data.get('corners'),revision:data.get('revision'),enrollmentId:data.get('enrollmentId')});const report={template:[{label:'Reference: Printed form',verdict:'pass',detail:'Saved reference evidence'},check(window.checkPasses?'pass':'fail'),{label:'Logo',verdict:'pass',detail:'Uploaded logo evidence'}],offices:window.checkPasses?[check('pass')]:[],identity:window.checkPasses?{verdict:window.identityReview?'review':'match',detail:window.identityReview?'Name needs manual verification':'Student number matches',name:{status:'exact',detected:'Student',expected:'Student',detail:'Name matches'},studentNumber:{status:'exact',detected:'MA-001',expected:'MA-001',detail:'Number matches'}}:'deferred',officeCheckVersion:2,identityCheckVersion:1,identityPresence:{name:{label:'Name writing',verdict:'pass',detail:'Present'},studentNumber:{label:'Number writing',verdict:'pass',detail:'Present'}}};window.lastReport=report;result={success:window.checkPasses,report};if(window.checkPasses){state.submission={id:'submission',filename:'clearance-reference.jpg',status:'ready',report};result.report=state.submission.report;window.lastReport=state.submission.report;}return true;}});}})};
-			export async function requestEnrollment(data){window.requests.push(data);state.submission.status='requested';state.submission.requestedAt=new Date();}`
+			export async function sendClearanceForReview(data){window.requests.push(data);state.submission.status='requested';state.submission.requestedAt=new Date();} export async function requestEnrollment(data){window.enrollmentRequest=data;state.current.enrollmentRequestedAt=new Date();}`
 			};
 			for (const [name, content] of Object.entries(files))
 				writeFileSync(path.join(root, name), content);
@@ -87,6 +87,11 @@ test(
 			const reminder = page.getByRole('region', { name: 'Clearance reminder', exact: true });
 			await expect(reminder).toHaveCount(0);
 			await page.evaluate(() => window.finalize());
+			const enroll = page.getByRole('button', { name: 'Enroll', exact: true });
+			await expect(enroll).toHaveCount(0);
+			await expect(
+				page.getByRole('link', { name: 'Download clearance', exact: true })
+			).toHaveAttribute('href', '/user/clearance-template?enrollmentId=e&revision=template');
 			await page.evaluate(() => window.missingOfficeBoxes());
 			await expect(page.getByLabel('Upload clearance', { exact: true })).toHaveCount(0);
 			await expect(page.getByText('Reference: CLR-OFFICE-SETUP.', { exact: false })).toBeVisible();
@@ -102,7 +107,7 @@ test(
 			).toHaveCount(0);
 			await page.evaluate(() => window.setTemplateTerm('2', '2025-2026'));
 			await expect(
-				reminder.getByRole('link', { name: 'Upload clearance', exact: true })
+				reminder.getByRole('link', { name: 'Open clearance', exact: true })
 			).toHaveAttribute('href', '/user/enrollment#clearance');
 			await page.evaluate(() => window.drop());
 			await expect(reminder).toHaveCount(0);
@@ -127,9 +132,9 @@ test(
 			await expect(page.getByText('Uploaded logo evidence', { exact: true })).toBeVisible();
 			await expect(page.getByText('Saved reference evidence', { exact: true })).toHaveCount(0);
 			await expect(page.getByText('Saved template reference checks')).toHaveCount(0);
-			await expect(
-				page.getByRole('button', { name: 'Request enrollment', exact: true })
-			).toHaveCount(0);
+			await expect(page.getByRole('button', { name: 'Send for review', exact: true })).toHaveCount(
+				0
+			);
 			await page.clock.install();
 			await page.evaluate(() => (window.deferUpload = true));
 			await save.click();
@@ -158,7 +163,7 @@ test(
 			await expect(save).toBeEnabled();
 			await page.evaluate(() => (window.checkPasses = true));
 			await save.click();
-			const request = page.getByRole('button', { name: 'Request enrollment', exact: true });
+			const request = page.getByRole('button', { name: 'Send for review', exact: true });
 			await expect(request).toBeEnabled();
 			await expect(
 				reminder.getByRole('heading', { name: 'Your clearance is ready', exact: true })
@@ -209,19 +214,17 @@ test(
 			assert.equal(uploads[0].revision, '0');
 			assert.equal(JSON.parse(uploads[0].corners).length, 4);
 			await request.click();
-			await expect(
-				page.getByText('Your enrollment request is awaiting Registrar/admin clearance review.')
-			).toBeVisible();
+			await expect(page.getByText('Your clearance is awaiting Registrar review.')).toBeVisible();
 			assert.deepEqual(await page.evaluate(() => window.requests), [
 				{ submissionId: 'submission' }
 			]);
 			await expect(page.getByLabel('Upload clearance', { exact: true })).toHaveCount(0);
 			await expect(
-				reminder.getByRole('heading', { name: 'Enrollment request sent', exact: true })
+				reminder.getByRole('heading', { name: 'Clearance sent for review', exact: true })
 			).toBeVisible();
-			await expect(
-				reminder.getByRole('link', { name: 'Upload clearance', exact: true })
-			).toHaveCount(0);
+			await expect(reminder.getByRole('link', { name: 'Open clearance', exact: true })).toHaveCount(
+				0
+			);
 			await expect(page.getByText('Saved reference evidence', { exact: true })).toHaveCount(0);
 			await page.evaluate(() => window.outdate());
 			await expect(page.getByLabel('Upload clearance', { exact: true })).toBeVisible();
@@ -257,12 +260,13 @@ test(
 			).toBeVisible();
 			await expect(page.getByLabel('Upload clearance', { exact: true })).toBeVisible();
 			await page.evaluate(() => window.verify());
-			await expect(reminder).toHaveCount(0);
+			await expect(enroll).toBeEnabled();
+			await enroll.click();
+			await expect(enroll).toHaveCount(0);
 			await expect(
-				page.getByText(
-					'Clearance verified. The Registrar/admin can now complete your enrollment, subject to academic requirements.'
-				)
+				reminder.getByRole('heading', { name: 'Enrollment request sent' })
 			).toBeVisible();
+			assert.deepEqual(await page.evaluate(() => window.enrollmentRequest), { enrollmentId: 'e' });
 			await page.evaluate(() => window.newTerm());
 			await expect(reminder).toHaveCount(0);
 			await expect(
@@ -301,7 +305,7 @@ test(
 			).toBeVisible();
 			await expect(
 				studentClearance.getByText(
-					'Clearance saved. Student name or number needs manual verification.',
+					'Clearance saved. Send it for review so the Registrar can verify your name or number.',
 					{ exact: false }
 				)
 			).toBeVisible();
@@ -312,9 +316,7 @@ test(
 			await expect(studentClearance.getByLabel('Upload clearance', { exact: true })).toHaveCount(0);
 			await request.click();
 			await expect(
-				studentClearance.getByText(
-					'Your enrollment request is awaiting Registrar/admin clearance review.'
-				)
+				studentClearance.getByText('Your clearance is awaiting Registrar review.')
 			).toBeVisible();
 			await page.evaluate(() => window.reject());
 			await expect(studentClearance.getByLabel('Upload clearance', { exact: true })).toBeVisible();
@@ -338,8 +340,7 @@ test(
 				reminder.getByRole('heading', { name: 'Submit your paper clearance', exact: true })
 			).toBeVisible();
 			await page.evaluate(() => window.paperApproved());
-			await expect(reminder).toHaveCount(0);
-			await expect(studentClearance.getByText(/Your clearance has been verified/)).toBeVisible();
+			await expect(enroll).toBeEnabled();
 			// Unknown transport result must not permit duplicate upload or enrollment request.
 			await page.reload({ waitUntil: 'networkidle' });
 			await page.waitForFunction(() => typeof window.finalize === 'function');

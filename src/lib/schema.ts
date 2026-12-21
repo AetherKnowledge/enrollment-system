@@ -279,6 +279,7 @@ export const enrollment = sqliteTable(
 			onDelete: 'set null'
 		}),
 		manualClearanceVerifierName: text('manual_clearance_verifier_name'),
+		enrollmentRequestedAt: integer('enrollment_requested_at', { mode: 'timestamp_ms' }),
 		meetingRequestSentAt: integer('meeting_request_sent_at', { mode: 'timestamp_ms' }),
 		followUpCompletedAt: integer('follow_up_completed_at', { mode: 'timestamp_ms' }),
 		// Claim a send without holding a database transaction open during email delivery.

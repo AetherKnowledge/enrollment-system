@@ -2,6 +2,7 @@
 	import {
 		getStudentClearance,
 		requestEnrollment,
+		sendClearanceForReview,
 		uploadClearance
 	} from '#lib/actions/clearance.remote.js';
 	import { getStudentDocuments } from '#lib/actions/documents.remote.js';
@@ -18,7 +19,7 @@
 	} from '#lib/clearance/report.js';
 	import { getErrorMessage } from '#lib/errors.js';
 	import { resolve } from '$app/paths';
-	import { ArrowRight, ClipboardCheck, FileImage, Upload } from '@lucide/svelte';
+	import { ArrowRight, ClipboardCheck, Download, FileImage, Upload } from '@lucide/svelte';
 	import { isHttpError } from '@sveltejs/kit';
 	import { onDestroy } from 'svelte';
 	const progress = getStudentClearance();
@@ -42,6 +43,20 @@
 	const current = $derived(progress.current?.current);
 	const submission = $derived(progress.current?.submission);
 	const template = $derived(progress.current?.template);
+	const verified = $derived(
+		current?.status === 'completed' && current.finalizedGrades && current.submittedClearance
+	);
+	const downloadUrl = $derived(
+		current?.finalizedGrades &&
+			!['dropped', 'voided'].includes(current.status) &&
+			!current.submittedClearance &&
+			template?.definition?.personalFields?.some((area) => area.field === 'studentNumber')
+			? `${resolve('/user/clearance-template')}?${new URLSearchParams({
+					enrollmentId: current.id,
+					revision: template.revision
+				})}`
+			: null
+	);
 	const automatedClearanceVerificationEnabled = $derived(
 		progress.current?.automatedClearanceVerificationEnabled !== false
 	);
@@ -66,19 +81,21 @@
 		!!submission && clearanceNeedsIdentityReview(submission.report)
 	);
 	const statusLabel = $derived(
-		current?.submittedClearance || submission?.status === 'verified'
-			? 'Verified by staff'
-			: submission?.status === 'requested' && currentChecks
-				? 'Awaiting review'
-				: !current?.finalizedGrades
-					? 'Awaiting grades'
-					: ready
-						? identityReviewNeeded
-							? 'Identity review needed'
-							: 'Ready to request'
-						: submission
-							? 'Upload needed'
-							: 'Not uploaded'
+		current?.enrollmentRequestedAt
+			? 'Enrollment requested'
+			: current?.submittedClearance || submission?.status === 'verified'
+				? 'Verified by staff'
+				: submission?.status === 'requested' && currentChecks
+					? 'Awaiting review'
+					: !current?.finalizedGrades
+						? 'Awaiting grades'
+						: ready
+							? identityReviewNeeded
+								? 'Identity review needed'
+								: 'Ready for review'
+							: submission
+								? 'Upload needed'
+								: 'Not uploaded'
 	);
 	function cancelReplacement() {
 		replacing = false;
@@ -109,7 +126,7 @@
 			loading = false;
 		}
 	}
-	async function request() {
+	async function sendForReview() {
 		if (
 			!submission ||
 			needsStatusRefresh ||
@@ -124,8 +141,19 @@
 		busy = true;
 		message = '';
 		try {
-			await requestEnrollment({ submissionId: submission.id });
-			message = 'Enrollment request sent. Wait for clearance verification by the Registrar.';
+			await sendClearanceForReview({ submissionId: submission.id });
+		} catch (cause) {
+			message = getErrorMessage(cause, 'Could not send clearance for review.');
+		} finally {
+			busy = false;
+		}
+	}
+	async function enroll() {
+		if (!current || !verified || current.enrollmentRequestedAt || busy || documentBlock) return;
+		busy = true;
+		message = '';
+		try {
+			await requestEnrollment({ enrollmentId: current.id });
 		} catch (cause) {
 			message = getErrorMessage(cause, 'Could not request enrollment.');
 		} finally {
@@ -134,18 +162,71 @@
 	}
 </script>
 
+{#snippet downloadForm()}
+	{#if downloadUrl}
+		<div class="flex flex-wrap items-center gap-3">
+			<a class="btn btn-outline btn-sm" href={downloadUrl} download>
+				<Download size={16} aria-hidden="true" />
+				Download clearance
+			</a>
+			<p class="text-sm text-base-content/65">
+				Print your form with your student number filled in. Complete the office requirements.
+			</p>
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet enrollmentAction()}
+	{#if verified}
+		{#if current?.enrollmentRequestedAt}
+			<p role="status" class="text-sm text-success">
+				Enrollment request sent. The Registrar will complete your next enrollment.
+			</p>
+		{:else}
+			<p class="text-sm text-success">
+				Clearance verified. Select Enroll to request your next enrollment.
+			</p>
+			{#if documentBlock}
+				<p role="alert" class="text-sm">
+					{documentBlock}
+					<a class="link font-semibold" href="#required-documents">Upload required documents</a>
+				</p>
+			{:else if documents.error}
+				<p role="alert" class="text-sm text-error">
+					Could not check required documents. Refresh before requesting enrollment.
+				</p>
+			{/if}
+			<button
+				type="button"
+				class="btn btn-primary btn-sm"
+				disabled={busy || !documents.current || !!documents.error || !!documentBlock}
+				onclick={enroll}
+			>
+				Enroll
+				<ArrowRight size={15} aria-hidden="true" />
+			</button>
+		{/if}
+	{/if}
+{/snippet}
+
 {#if !automatedClearanceVerificationEnabled}
 	<section
 		id="clearance"
-		class="portal-panel p-5 sm:p-6"
+		class="portal-panel space-y-3 p-5 sm:p-6"
 		aria-label="Clearance and enrollment request"
 	>
 		<h2 class="text-lg font-bold">Paper clearance</h2>
-		<p class="mt-2 text-sm text-base-content/65">
-			{current?.submittedClearance
-				? 'Your clearance has been verified. Contact the Registrar for your next enrollment.'
-				: 'Submit your completed paper clearance to the Registrar. Registrar/admin must receive and verify it before your next enrollment. Online upload is currently disabled.'}
-		</p>
+		{#if verified}
+			{@render enrollmentAction()}
+		{:else}
+			{@render downloadForm()}
+			<p class="text-sm text-base-content/65">
+				Bring your completed paper clearance to the Registrar for verification.
+			</p>
+		{/if}
+		{#if message}
+			<p role="status" class="text-sm">{message}</p>
+		{/if}
 	</section>
 {:else}
 	<section
@@ -161,7 +242,7 @@
 			<div class="min-w-0 flex-1 basis-52">
 				<h2 class="text-lg font-bold">Clearance and next enrollment</h2>
 				<p class="mt-1 text-sm text-base-content/65">
-					Submit your completed clearance to start your next enrollment.
+					Get your clearance verified by the Registrar before enrolling.
 				</p>
 			</div>
 			{#if current}
@@ -182,7 +263,7 @@
 				</p>
 			{:else}
 				<ol class="grid gap-2 sm:grid-cols-3" aria-label="Enrollment progress">
-					{#each [{ title: 'Upload clearance', detail: 'Complete all office requirements', done: !!submission && currentChecks && ['ready', 'requested', 'verified'].includes(submission.status) }, { title: 'Request enrollment', detail: 'Send after your checks pass', done: !!submission && currentChecks && ['requested', 'verified'].includes(submission.status) }, { title: 'Registrar review', detail: 'Staff verifies and enrolls you', done: !!current.submittedClearance }] as step, i (step.title)}
+					{#each [{ title: 'Download and upload', detail: 'Complete all office requirements', done: !!submission && currentChecks && ['ready', 'requested', 'verified'].includes(submission.status) }, { title: 'Registrar review', detail: 'Send your clearance for verification', done: verified }, { title: 'Enroll', detail: 'Request your next enrollment', done: !!current.enrollmentRequestedAt }] as step, i (step.title)}
 						<li
 							class={`flex items-start gap-3 rounded-xl border p-3 ${step.done ? 'border-primary/20 bg-primary/5' : 'border-base-300'}`}
 						>
@@ -198,6 +279,7 @@
 						</li>
 					{/each}
 				</ol>
+				{@render downloadForm()}
 				{#if !current.finalizedGrades}
 					<p class="rounded-xl bg-base-200/60 p-4 text-sm text-base-content/65">
 						Wait for staff to finalize your grades before uploading clearance.
@@ -239,15 +321,7 @@
 							</p>
 						{/if}
 						{#if submission.status === 'requested' && currentChecks}
-							<p role="status" class="text-sm">
-								Your enrollment request is awaiting Registrar/admin clearance review.
-							</p>
-						{/if}
-						{#if submission.status === 'verified'}
-							<p role="status" class="text-sm text-success">
-								Clearance verified. The Registrar/admin can now complete your enrollment, subject to
-								academic requirements.
-							</p>
+							<p role="status" class="text-sm">Your clearance is awaiting Registrar review.</p>
 						{/if}
 					</div>
 				{/if}
@@ -283,8 +357,8 @@
 										form.element.reset();
 										message =
 											report && clearanceNeedsIdentityReview(report)
-												? 'Clearance saved. Student name or number needs manual verification. Send your enrollment request for Registrar/admin review.'
-												: 'Clearance checks passed and file saved. You can now request enrollment.';
+												? 'Clearance saved. Send it for review so the Registrar can verify your name or number.'
+												: 'Clearance checks passed. Send your saved clearance for Registrar review.';
 									} else if (form.result && 'failure' in form.result) {
 										const failure = form.result.failure;
 										message = `${failure.message} Reference: ${failure.code}.`;
@@ -407,10 +481,6 @@
 								{/if}
 								{busy ? 'Checking clearance…' : 'Check and save clearance'}
 							</button>
-
-							<p class="text-xs text-base-content/60">
-								Checking your file does not send an enrollment request.
-							</p>
 						</div>
 					</form>
 				{:else if allowed && !templateReady}
@@ -426,7 +496,7 @@
 						</p>
 					{:else if documents.error}
 						<p role="alert" class="text-sm text-error">
-							Could not check required documents. Refresh before requesting enrollment.
+							Could not check required documents. Refresh before sending your clearance for review.
 						</p>
 					{/if}
 					<div
@@ -440,8 +510,8 @@
 							</h3>
 							<p class="mt-1 text-xs text-base-content/70">
 								{identityReviewNeeded
-									? 'Template and office checks passed. Send your request so the Registrar/admin can check your name and student number. They may ask for another upload. Enrollment waits for their verification.'
-									: 'Send your request to continue. The Registrar reviews your clearance before completing enrollment.'}
+									? 'Send your clearance so the Registrar can check your name and student number.'
+									: 'Send your clearance for verification to unlock enrollment.'}
 							</p>
 						</div>
 						<button
@@ -456,19 +526,14 @@
 								aligning ||
 								!!image ||
 								(!!report && !clearanceCanSubmit(report))}
-							onclick={request}
+							onclick={sendForReview}
 						>
-							Enroll Now
+							Send for review
 							<ArrowRight size={15} aria-hidden="true" />
 						</button>
 					</div>
 				{/if}
-				{#if current.submittedClearance && !submission}
-					<p class="text-sm text-success">
-						Your clearance was already verified by staff. Contact the Registrar to complete
-						enrollment.
-					</p>
-				{/if}
+				{@render enrollmentAction()}
 				{#if report}
 					<ClearanceFindings {report} staffVerified={submission?.status === 'verified'} />
 				{:else if submission && !image && !loading}

@@ -137,6 +137,7 @@ test('COR data uses selected enrollment and subject snapshots with custom units,
 	const f = fixture(t);
 	const record = f.get();
 	assert.deepEqual(record, {
+		serialNumber: 'COR-old',
 		student: {
 			studentId: 'MA-202610-000001',
 			name: 'Ana Muñoz',
@@ -167,7 +168,7 @@ test('COR data uses selected enrollment and subject snapshots with custom units,
 	);
 });
 
-test('COR download includes registration and funding notices without itemized fees or signatures', async (t) => {
+test('COR download includes a stable serial and funding notices', async (t) => {
 	const f = fixture(t);
 	await assert.rejects(() => f.download('old', locals('student', 'b')), httpStatus(404));
 	const response = await f.download();
@@ -190,6 +191,7 @@ test('COR download includes registration and funding notices without itemized fe
 	for (const value of [
 		'Bulacan Polytechnic College',
 		'CERTIFICATE OF REGISTRATION (COR)',
+		'Serial No. COR-old',
 		'Ana Muñoz',
 		'MA-202610-000001',
 		'Information Systems (BSIS)',
@@ -211,10 +213,19 @@ test('COR download includes registration and funding notices without itemized fe
 		'Tulong Pang-Edukasyon Para Sa Bulakenyo'
 	])
 		assert.ok(text.includes(value), value);
+	assert.ok(!pages.flat().some((item) => item.str === 'Date'));
 	assert.doesNotMatch(
 		text,
-		/FEE DETAILS|TUITION FEE|AMOUNT PAYABLE|Registration Fee|Laboratory Fee|grade|signature|approved by|assessed by|PRIVATE AUTH|Catalog renamed/i
+		/FEE DETAILS|TUITION FEE|AMOUNT PAYABLE|Registration Fee|Laboratory Fee|grade|signature|stamp|approved by|assessed by|PRIVATE AUTH|Catalog renamed/i
 	);
+	for (const [id, serial] of [
+		['old', 'COR-old'],
+		['current', 'COR-current']
+	]) {
+		const copy = await f.download(id, locals('registrar'));
+		const items = (await readPdf(await copy.arrayBuffer())).flat();
+		assert.ok(items.some((item) => item.str === `Serial No. ${serial}`));
+	}
 	const missingDemographics = f.get();
 	missingDemographics.student.birthDate = null;
 	missingDemographics.student.sex = null;
@@ -299,6 +310,7 @@ test('COR paginates long details, subject lists, and oversized tokens without lo
 	assert.ok(lastPage.includes('CHED UniFAST'));
 	assert.ok(lastPage.includes('Tulong Pang-Edukasyon Para Sa Bulakenyo'));
 	for (const [index, items] of pages.entries()) {
+		assert.ok(items.some((item) => item.str === 'Serial No. COR-old'));
 		assert.ok(
 			items.some((item) => item.str.includes('CERTIFICATE OF REGISTRATION')),
 			`Header page ${index + 1}`

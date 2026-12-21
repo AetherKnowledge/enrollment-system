@@ -315,6 +315,7 @@ test('finalize → private checked upload → student request → staff verifica
 		0
 	);
 	assert.throws(() => f.plan.getEnrollmentPlan(f.db, f.next()), status(409));
+	await assert.rejects(f.remote.requestEnrollment({ enrollmentId: 'e' }), status(409));
 	f.state.role = 'registrar';
 	f.state.userId = 'staff';
 	await assert.rejects(
@@ -323,10 +324,10 @@ test('finalize → private checked upload → student request → staff verifica
 	);
 	f.state.role = 'student';
 	f.state.userId = 's';
-	await f.remote.requestEnrollment({ submissionId: result.submission.id });
+	await f.remote.sendClearanceForReview({ submissionId: result.submission.id });
 	assert.equal(f.row().status, 'requested');
 	await assert.rejects(
-		f.remote.requestEnrollment({ submissionId: result.submission.id }),
+		f.remote.sendClearanceForReview({ submissionId: result.submission.id }),
 		status(409)
 	);
 	await assert.rejects(f.upload(), status(409));
@@ -342,11 +343,22 @@ test('finalize → private checked upload → student request → staff verifica
 	assert.equal(f.row().reviewerName, 'Registrar');
 	assert(f.row().reviewedAt);
 	assert.equal(f.db.select().from(schema.enrollment).get().submittedClearance, true);
+	assert.equal(f.workflow.clearanceRequests(f.db).length, 0);
 	assert(f.plan.getEnrollmentPlan(f.db, f.next()));
 	await assert.rejects(
 		f.grades.verifyEnrollmentClearance(f.reference(result.submission.id)),
 		status(409)
 	);
+	await assert.rejects(f.remote.requestEnrollment({ enrollmentId: 'e' }), status(403));
+	f.state.role = 'student';
+	f.state.userId = 'other';
+	await assert.rejects(f.remote.requestEnrollment({ enrollmentId: 'e' }), status(404));
+	f.state.userId = 's';
+	await f.remote.requestEnrollment({ enrollmentId: 'e' });
+	const request = f.workflow.clearanceRequests(f.db)[0];
+	assert(request.enrollmentRequestedAt instanceof Date);
+	await f.remote.requestEnrollment({ enrollmentId: 'e' });
+	assert.deepEqual(f.workflow.clearanceRequests(f.db), [request]);
 	f.sqlite.exec("UPDATE student SET enrollment_id=NULL WHERE user_id='s'");
 	assert.equal(
 		f.workflow.clearanceRequests(f.db).length,
@@ -373,20 +385,20 @@ test('final-semester requests require every selected document upload; staff enro
 			})
 			.run();
 	await assert.rejects(
-		f.remote.requestEnrollment({ submissionId: result.submission.id }),
+		f.remote.sendClearanceForReview({ submissionId: result.submission.id }),
 		status(409)
 	);
 	f.sqlite.exec(
 		"UPDATE required_document SET status='uploaded',object_key=id,filename='document.pdf',content_type='application/pdf',size=20,uploaded_at=1 WHERE kind='form137'"
 	);
 	await assert.rejects(
-		f.remote.requestEnrollment({ submissionId: result.submission.id }),
+		f.remote.sendClearanceForReview({ submissionId: result.submission.id }),
 		status(409)
 	);
 	f.sqlite.exec(
 		"UPDATE required_document SET status='uploaded',object_key=id,filename='document.pdf',content_type='application/pdf',size=20,uploaded_at=1 WHERE kind='sf10'"
 	);
-	await f.remote.requestEnrollment({ submissionId: result.submission.id });
+	await f.remote.sendClearanceForReview({ submissionId: result.submission.id });
 	f.state.role = 'registrar';
 	f.state.userId = 'staff';
 	await f.grades.verifyEnrollmentClearance(f.reference(result.submission.id));
@@ -411,7 +423,7 @@ test('failed or uncertain template/office checks never save a file or permit an 
 		assert.equal(f.state.puts, 0);
 	}
 	await assert.rejects(
-		f.remote.requestEnrollment({ submissionId: crypto.randomUUID() }),
+		f.remote.sendClearanceForReview({ submissionId: crypto.randomUUID() }),
 		status(404)
 	);
 	await assert.rejects(
@@ -433,11 +445,11 @@ test('older checkbox reports cannot request or verify; unreviewed submissions ca
 	f.db.update(schema.clearanceSubmission).set({ report: oldReport }).run();
 	assert.equal(reports.clearancePassed(oldReport), false);
 	await assert.rejects(
-		f.remote.requestEnrollment({ submissionId: first.submission.id }),
+		f.remote.sendClearanceForReview({ submissionId: first.submission.id }),
 		status(409)
 	);
 	const second = await f.upload();
-	await f.remote.requestEnrollment({ submissionId: second.submission.id });
+	await f.remote.sendClearanceForReview({ submissionId: second.submission.id });
 	f.db.update(schema.clearanceSubmission).set({ report: oldReport }).run();
 	f.state.role = 'registrar';
 	f.state.userId = 'staff';
@@ -453,10 +465,10 @@ test('older checkbox reports cannot request or verify; unreviewed submissions ca
 	assert.equal(f.row().status, 'ready');
 	assert(!f.objects.has(previousKey));
 	await assert.rejects(
-		f.remote.requestEnrollment({ submissionId: second.submission.id }),
+		f.remote.sendClearanceForReview({ submissionId: second.submission.id }),
 		status(404)
 	);
-	await f.remote.requestEnrollment({ submissionId: replacement.submission.id });
+	await f.remote.sendClearanceForReview({ submissionId: replacement.submission.id });
 	f.state.role = 'registrar';
 	f.state.userId = 'staff';
 	await f.grades.verifyEnrollmentClearance(f.reference(replacement.submission.id));
@@ -507,11 +519,11 @@ test('staff return requests for correction; student can replace the private file
 	const key = f.row().objectKey;
 	f.state.userId = 'other';
 	await assert.rejects(
-		f.remote.requestEnrollment({ submissionId: first.submission.id }),
+		f.remote.sendClearanceForReview({ submissionId: first.submission.id }),
 		status(404)
 	);
 	f.state.userId = 's';
-	await f.remote.requestEnrollment({ submissionId: first.submission.id });
+	await f.remote.sendClearanceForReview({ submissionId: first.submission.id });
 	await assert.rejects(
 		f.remote.rejectClearance({
 			...f.reference(first.submission.id),
@@ -545,7 +557,7 @@ test('staff return requests for correction; student can replace the private file
 	assert.notEqual(result.submission.id, first.submission.id);
 	assert(!f.objects.has(key));
 	assert.equal(f.row().requestedAt, null);
-	await f.remote.requestEnrollment({ submissionId: result.submission.id });
+	await f.remote.sendClearanceForReview({ submissionId: result.submission.id });
 	assert.equal(f.row().status, 'requested');
 });
 
@@ -553,7 +565,7 @@ test('a request racing a replacement upload preserves the requested file and cle
 	const f = fixture(t);
 	const first = await f.upload();
 	const key = f.row().objectKey;
-	f.state.onCheck = () => f.remote.requestEnrollment({ submissionId: first.submission.id });
+	f.state.onCheck = () => f.remote.sendClearanceForReview({ submissionId: first.submission.id });
 	await assert.rejects(f.upload(), status(409));
 	assert.equal(f.row().id, first.submission.id);
 	assert.equal(f.row().status, 'requested');
@@ -658,7 +670,7 @@ test('uncertain identity saves for review; only admin/registrar explicit confirm
 		assert.equal(f.row().status, 'ready');
 		assert.equal(f.db.select().from(schema.enrollment).get().submittedClearance, false);
 		assert.throws(() => f.plan.getEnrollmentPlan(f.db, f.next()), status(409));
-		await f.remote.requestEnrollment({ submissionId: result.submission.id });
+		await f.remote.sendClearanceForReview({ submissionId: result.submission.id });
 		assert.equal(f.row().status, 'requested');
 		assert.equal(f.workflow.clearanceRequests(f.db).length, 1);
 		await assert.rejects(
@@ -697,7 +709,7 @@ test('uncertain identity saves for review; only admin/registrar explicit confirm
 test('manual identity confirmation cannot bypass failed template, office, mismatch or legacy reports', async (t) => {
 	const f = fixture(t),
 		uploaded = await f.upload();
-	await f.remote.requestEnrollment({ submissionId: uploaded.submission.id });
+	await f.remote.sendClearanceForReview({ submissionId: uploaded.submission.id });
 	f.state.role = 'admin';
 	f.state.userId = 'staff';
 	const mismatch = identities.matchIdentity(
@@ -757,7 +769,7 @@ test('empty identity areas fail before Gemini or storage; unchecked reports requ
 	delete oldReport.identityCheckVersion;
 	f.db.update(schema.clearanceSubmission).set({ report: oldReport }).run();
 	await assert.rejects(
-		f.remote.requestEnrollment({ submissionId: saved.submission.id }),
+		f.remote.sendClearanceForReview({ submissionId: saved.submission.id }),
 		status(409)
 	);
 	f.db
@@ -779,7 +791,7 @@ test('legacy deferred identity reports cannot request or verify and can be repla
 		.set({ report: { ...passed(), identity: 'deferred' } })
 		.run();
 	await assert.rejects(
-		f.remote.requestEnrollment({ submissionId: first.submission.id }),
+		f.remote.sendClearanceForReview({ submissionId: first.submission.id }),
 		status(409)
 	);
 	f.db
@@ -824,6 +836,7 @@ test('paper clearance still blocks enrollment until explicit authorized staff ve
 	const f = fixture(t);
 	policy(f, { automatedClearanceVerificationEnabled: false });
 	await assert.rejects(f.upload(), status(409));
+	await assert.rejects(f.remote.requestEnrollment({ enrollmentId: 'e' }), status(409));
 	assert.throws(() => f.plan.getEnrollmentPlan(f.db, f.next()), status(409));
 	await assert.rejects(
 		f.grades.verifyEnrollmentClearance({ ...f.reference(), manualClearanceConfirmed: true }),
@@ -854,6 +867,10 @@ test('paper clearance still blocks enrollment until explicit authorized staff ve
 	assert(row.manualClearanceVerifiedAt instanceof Date);
 	assert.equal(f.row(), undefined);
 	assert.doesNotThrow(() => f.plan.getEnrollmentPlan(f.db, f.next()));
+	f.state.role = 'student';
+	f.state.userId = 's';
+	await f.remote.requestEnrollment({ enrollmentId: 'e' });
+	assert(f.workflow.clearanceRequests(f.db)[0].enrollmentRequestedAt instanceof Date);
 	policy(f, { automatedClearanceVerificationEnabled: true });
 	assert.doesNotThrow(() => f.plan.getEnrollmentPlan(f.db, f.next()));
 });

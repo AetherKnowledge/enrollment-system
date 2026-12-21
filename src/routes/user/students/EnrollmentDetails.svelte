@@ -449,8 +449,8 @@
 							<p class="mt-1 text-xs text-base-content/55">
 								{finalized
 									? data.clearance?.status === 'requested'
-										? 'Review the uploaded clearance and student enrollment request below.'
-										: 'Waiting for the student to upload clearance and request enrollment.'
+										? 'Review the uploaded clearance below.'
+										: 'Waiting for the student to send clearance for review.'
 									: 'Available after grade finalization.'}
 							</p>
 						{/if}

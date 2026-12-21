@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { DeleteObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { eq } from 'drizzle-orm';
 import { error } from '@sveltejs/kit';
+import sharp from 'sharp';
 import { db } from './db';
 import { clearanceTemplate } from '#lib/schema.js';
 import { definitionSchema } from '#lib/clearance/definition.js';
+import { homography, project, UNIT_CORNERS } from '#lib/clearance/clearance.js';
 import { GARAGE_BUCKET } from './garage';
 import {
 	downloadObject,
@@ -151,4 +153,76 @@ export async function getClearanceTemplateImage(
 		response.headers.get('Content-Disposition')!.replace(/^attachment/, 'inline')
 	);
 	return response;
+}
+
+export async function downloadStudentClearanceForm(
+	studentNumber: string,
+	expectedRevision: string | null,
+	signal: AbortSignal
+) {
+	const saved = getClearanceTemplate();
+	if (!saved) error(404, 'No clearance template has been uploaded.');
+	if (expectedRevision !== saved.revision)
+		error(409, 'Template changed. Refresh the page before downloading it.');
+	const definition = definitionSchema.safeParse(saved.definition).data;
+	const field = definition?.personalFields?.find((area) => area.field === 'studentNumber');
+	if (!definition || !field)
+		error(409, 'The Registrar must mark the student number field before download.');
+	const template = await downloadObject(saved.objectKey, signal);
+	const { data, info } = await sharp(Buffer.from(await template.arrayBuffer()), {
+		limitInputPixels: 40_000_000
+	})
+		.autoOrient()
+		.resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true })
+		.raw()
+		.toBuffer({ resolveWithObject: true });
+	const { width, height, channels } = info;
+	const matrix = homography(UNIT_CORNERS, definition.corners);
+	const box = field.box;
+	const [topLeft, topRight, bottomRight, bottomLeft] = UNIT_CORNERS.map((corner) => {
+		const point = project(matrix, {
+			x: box.x + corner.x * box.width,
+			y: box.y + corner.y * box.height
+		});
+		return { x: point.x * width, y: point.y * height };
+	});
+	const across = { x: topRight.x - topLeft.x, y: topRight.y - topLeft.y };
+	const down = { x: bottomLeft.x - topLeft.x, y: bottomLeft.y - topLeft.y };
+	const fieldWidth = Math.hypot(across.x, across.y);
+	const fieldHeight = Math.hypot(down.x, down.y);
+	const fontSize = Math.min(fieldHeight * 0.8, fieldWidth / (studentNumber.length * 0.65 + 0.5));
+	const label = studentNumber
+		.replaceAll('&', '&amp;')
+		.replaceAll('<', '&lt;')
+		.replaceAll('>', '&gt;');
+	const points = [topLeft, topRight, bottomRight, bottomLeft]
+		.map(({ x, y }) => `${x},${y}`)
+		.join(' ');
+	const transform = [
+		across.x / fieldWidth,
+		across.y / fieldWidth,
+		down.x / fieldHeight,
+		down.y / fieldHeight,
+		topLeft.x,
+		topLeft.y
+	].join(' ');
+	const overlay = Buffer.from(
+		`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+			<polygon points="${points}" fill="white"/>
+			<text transform="matrix(${transform})" x="${fontSize * 0.2}" y="${fieldHeight * 0.76}"
+				font-family="monospace" font-size="${fontSize}" fill="black">${label}</text>
+		</svg>`
+	);
+	const image = await sharp(data, { raw: { width, height, channels } })
+		.composite([{ input: overlay }])
+		.jpeg({ quality: 95 })
+		.toBuffer();
+	return new Response(new Uint8Array(image), {
+		headers: {
+			'Content-Type': 'image/jpeg',
+			'Content-Disposition': 'attachment; filename="student-clearance.jpg"',
+			'Cache-Control': 'private, no-store',
+			'X-Content-Type-Options': 'nosniff'
+		}
+	});
 }

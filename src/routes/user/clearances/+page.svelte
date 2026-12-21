@@ -9,12 +9,12 @@
 	<div>
 		<h1 class="text-lg font-bold">Enrollment requests</h1>
 		<p class="mt-1 text-sm text-base-content/65">
-			Review the student's clearance, then verify it before creating the next enrollment.
+			Verify submitted clearances and review students' requests for their next enrollment.
 		</p>
 	</div>
 	{#if data.requests.length}
 		<ul class="divide-y divide-base-300">
-			{#each data.requests as request (request.id)}
+			{#each data.requests as request (request.enrollmentId)}
 				<li class="flex flex-wrap items-center justify-between gap-3 py-4">
 					<div>
 						<p class="font-semibold">{request.name}</p>
@@ -23,11 +23,9 @@
 								1}
 						</p>
 						<span
-							class={`mt-2 badge badge-sm ${request.status === 'verified' ? 'badge-success' : 'badge-warning'}`}
+							class={`mt-2 badge badge-sm ${request.enrollmentRequestedAt ? 'badge-success' : 'badge-warning'}`}
 						>
-							{request.status === 'verified'
-								? 'Clearance verified — ready for enrollment'
-								: 'Awaiting clearance review'}
+							{request.enrollmentRequestedAt ? 'Enrollment requested' : 'Awaiting clearance review'}
 						</span>
 					</div>
 					<a
@@ -37,12 +35,12 @@
 							enrollmentId: request.enrollmentId
 						})}
 					>
-						Review request
+						{request.enrollmentRequestedAt ? 'Review enrollment request' : 'Review clearance'}
 					</a>
 				</li>
 			{/each}
 		</ul>
 	{:else}
-		<p class="text-sm text-base-content/65">No pending enrollment requests.</p>
+		<p class="text-sm text-base-content/65">No pending clearances or enrollment requests.</p>
 	{/if}
 </section>

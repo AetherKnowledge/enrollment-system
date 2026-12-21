@@ -13,13 +13,21 @@
 	const current = $derived(progress.current?.current);
 	const submission = $derived(progress.current?.submission);
 	const notice = $derived.by(() => {
-		if (
-			!current?.finalizedGrades ||
-			['dropped', 'voided'].includes(current.status) ||
-			current.submittedClearance ||
-			submission?.status === 'verified'
-		)
-			return null;
+		if (!current?.finalizedGrades || ['dropped', 'voided'].includes(current.status)) return null;
+		if (current.submittedClearance)
+			return current.enrollmentRequestedAt
+				? {
+						title: 'Enrollment request sent',
+						detail: 'The Registrar will complete your next enrollment.',
+						action: 'View enrollment',
+						waiting: true
+					}
+				: {
+						title: 'Clearance verified',
+						detail: 'Open Enrollment and select Enroll to request your next enrollment.',
+						action: 'Go to enrollment',
+						waiting: false
+					};
 		if (progress.current?.automatedClearanceVerificationEnabled === false)
 			return {
 				title: 'Submit your paper clearance',
@@ -31,10 +39,10 @@
 		const currentChecks = !submission || hasCurrentClearanceChecks(submission.report);
 		if (submission?.status === 'requested' && currentChecks)
 			return {
-				title: 'Enrollment request sent',
+				title: 'Clearance sent for review',
 				detail:
-					'Your clearance is awaiting Registrar review. You do not need to upload it again while your request is being reviewed.',
-				action: 'View request',
+					'The Registrar is reviewing your clearance. Check back to enroll once it is verified.',
+				action: 'View clearance status',
 				waiting: true
 			};
 		if (
@@ -53,16 +61,15 @@
 			if (clearanceNeedsIdentityReview(submission.report))
 				return {
 					title: 'Identity review needed',
-					detail:
-						'Your template and office checks passed. Send an enrollment request so the Registrar/admin can verify your name and student number or request another upload.',
+					detail: 'Send your clearance so the Registrar can verify your name and student number.',
 					action: 'Request review',
 					waiting: false
 				};
 			return {
 				title: 'Your clearance is ready',
 				detail:
-					'Your upload passed the checks. Send your enrollment request so the Registrar can review your clearance.',
-				action: 'Request enrollment',
+					'Your upload passed the checks. Send your clearance to the Registrar for verification.',
+				action: 'Send for review',
 				waiting: false
 			};
 		}
@@ -75,10 +82,9 @@
 				waiting: false
 			};
 		return {
-			title: 'Upload your clearance for next enrollment',
-			detail:
-				'Your grades are finalized. Upload your completed clearance, then send an enrollment request after the checks pass.',
-			action: 'Upload clearance',
+			title: 'Complete your clearance for next enrollment',
+			detail: 'Download your form, complete the office requirements, and upload it for review.',
+			action: 'Open clearance',
 			waiting: false
 		};
 	});

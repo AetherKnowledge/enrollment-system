@@ -227,6 +227,7 @@ export function correctStudentEnrollment(
 					meetingRequestStartedAt: null,
 					followUpCompletedAt: null,
 					submittedClearance: termChanged ? false : record.enrollment.submittedClearance,
+					enrollmentRequestedAt: termChanged ? null : record.enrollment.enrollmentRequestedAt,
 					manualClearanceVerifiedAt: termChanged
 						? null
 						: record.enrollment.manualClearanceVerifiedAt,

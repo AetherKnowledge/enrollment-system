@@ -3,7 +3,9 @@ import { createCORPdf } from '../src/lib/server/cor-pdf.ts';
 import type { CertificateOfRegistration } from '../src/lib/server/cor.ts';
 
 // Fictional data only. Use the same renderer as authenticated COR downloads.
+const enrollmentId = 'example-enrollment';
 const example: CertificateOfRegistration = {
+	serialNumber: `COR-${enrollmentId}`,
 	student: {
 		studentId: 'SAMPLE-000001',
 		name: 'SAMPLE STUDENT - NOT VALID FOR REGISTRATION',
@@ -14,7 +16,7 @@ const example: CertificateOfRegistration = {
 		contactNumber: 'Not provided (example)'
 	},
 	enrollment: {
-		id: 'example-enrollment',
+		id: enrollmentId,
 		programCode: 'BSIS',
 		programName: 'Bachelor of Science in Information Systems',
 		schoolYearStart: 2026,

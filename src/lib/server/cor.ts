@@ -70,7 +70,7 @@ export function getCertificateOfRegistration(
 			.orderBy(asc(enrollmentSubject.subjectCode), asc(enrollmentSubject.id))
 			.all();
 		if (!subjects.length) error(409, 'This enrollment has no registered subjects.');
-		return { ...record, subjects };
+		return { ...record, serialNumber: `COR-${record.enrollment.id}`, subjects };
 	});
 }
 

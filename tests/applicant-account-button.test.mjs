@@ -34,7 +34,7 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 		'popup.js': `export async function showYesNo(props){window.questions.push(props);return window.confirm;}
 			export function showLoading(){};export function showError(props){window.messages.push({type:'error',...(typeof props==='string'?{message:props}:props)});}export function showSuccess(message){window.messages.push({type:'success',message});}`,
 		'enrollment-actions.js': `export async function correctEnrollment(){throw Error('Unexpected correction');}export async function voidEnrollment(){throw Error('Unexpected void');}export async function reopenEnrollment(){throw Error('Unexpected reopen');}`,
-		'clearance-actions.js': `export function getStudentClearance(){return {current:{current:null,submission:null,template:null}};}export const uploadClearance={};export async function requestEnrollment(){throw Error('Unexpected request');}export async function rejectClearance(){throw Error('Unexpected rejection');}`,
+		'clearance-actions.js': `export function getStudentClearance(){return {current:{current:null,submission:null,template:null}};}export const uploadClearance={};export async function sendClearanceForReview(){throw Error('Unexpected review');}export async function requestEnrollment(){throw Error('Unexpected request');}export async function rejectClearance(){throw Error('Unexpected rejection');}`,
 		'grades.js': `import {HandledHttpError} from '@sveltejs/kit/internal';window.gradeCalls=[];window.finalizeCalls=[];
 			export async function dropEnrollment(){return {success:true,status:'dropped',notificationSent:true};}
 			export async function completeEnrollmentFollowUp(){return {success:true,followUpCompletedAt:new Date()};}

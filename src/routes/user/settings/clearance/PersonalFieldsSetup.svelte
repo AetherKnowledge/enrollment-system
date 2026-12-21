@@ -244,6 +244,12 @@
 			</div>
 			<div class="min-w-0 space-y-3 rounded-xl border border-base-300 bg-base-100 p-4">
 				<p class="text-xs font-semibold">{PERSONAL_FIELD_LABELS[active.field]}</p>
+				{#if active.field === 'studentNumber'}
+					<p class="text-xs text-base-content/65">
+						Include any printed prefix in the box. Keep the Student Number label outside it.
+						Downloads replace the entire boxed area with the student's number.
+					</p>
+				{/if}
 				<AreaEditor src={image} bind:box={active.box} disabled={locked} />
 			</div>
 		</div>

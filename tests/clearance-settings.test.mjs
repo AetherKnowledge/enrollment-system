@@ -104,6 +104,7 @@ function fixture(t, through) {
 	};
 	const service = load('src/lib/server/clearance-template.ts', {
 		'#lib/clearance/definition.js': definitions,
+		'#lib/clearance/clearance.js': core,
 		'./db': { db },
 		'#lib/schema.js': schema,
 		'./garage': { GARAGE_BUCKET: 'bpc' },
@@ -121,6 +122,11 @@ function fixture(t, through) {
 			'./settings': load('src/lib/server/settings.ts', { '../schema': schema, './db': { db } })
 		}),
 		'#lib/server/db/index.js': { db },
+		'#lib/server/student-enrollment.js': load('src/lib/server/student-enrollment.ts', {
+			'#lib/Roles.js': roles,
+			'#lib/schema.js': schema,
+			'#lib/server/db/index.js': { db }
+		}),
 		'#lib/schema.js': schema,
 		'#lib/clearance/clearance.js': core,
 		'#lib/server/clearance-workflow.js': {},
@@ -195,6 +201,72 @@ function definition() {
 		}))
 	};
 }
+
+test('student download replaces the saved number area and requires the current finalized enrollment', async (t) => {
+	const f = fixture(t);
+	f.sqlite.exec(`
+		UPDATE user SET setup_complete=1 WHERE id='student';
+		INSERT INTO student(id,user_id,birth_date,sex) VALUES ('MA-001','student','2000-01-01','female');
+		INSERT INTO program(id,code,name) VALUES ('p','BSIS','Information Systems');
+		INSERT INTO curriculum(id,program_code,name,year_levels,semesters) VALUES ('c','BSIS','Curriculum',4,2);
+		INSERT INTO enrollment(id,student_id,curriculum_id,section,school_year_start,semester,year_level,finalized_grades)
+			VALUES ('e','MA-001','c','A',2025,2,1,1);
+		UPDATE student SET enrollment_id='e' WHERE user_id='student';
+	`);
+	const template = await sharp(
+		Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400">
+			<rect width="600" height="400" fill="white"/>
+			<rect x="20" y="280" width="90" height="30" fill="black"/>
+			<rect x="350" y="280" width="70" height="30" fill="black"/>
+		</svg>`)
+	)
+		.jpeg()
+		.toBuffer();
+	await f.remote.uploadClearanceTemplate({
+		file: new File([template], 'clearance.jpg', { type: 'image/jpeg' }),
+		revision: ''
+	});
+	const original = f.service.getClearanceTemplate();
+	const { revision } = await f.remote.saveClearanceAreas({
+		revision: original.revision,
+		definition: {
+			...definition(),
+			personalFields: [
+				{
+					id: crypto.randomUUID(),
+					field: 'studentNumber',
+					box: { x: 0.2, y: 0.68, width: 0.55, height: 0.12 }
+				}
+			]
+		}
+	});
+	const download = (id = 'e', token = revision) =>
+		f.image({
+			locals: { user: { id: 'student', role: 'student' }, session: {} },
+			request: new Request(`http://localhost?enrollmentId=${id}&revision=${token}`)
+		});
+	await assert.rejects(download('different'), hasStatus(404));
+	await assert.rejects(download('e', original.revision), hasStatus(409));
+	const response = await download();
+	assert.match(response.headers.get('content-disposition'), /^attachment/);
+	assert.equal(response.headers.get('cache-control'), 'private, no-store');
+	const data = await sharp(Buffer.from(await response.arrayBuffer()))
+		.greyscale()
+		.raw()
+		.toBuffer();
+	assert(data[295 * 600 + 50] < 20, 'Keep the printed label outside the mapped field.');
+	assert(data[295 * 600 + 380] > 240, 'Clear old text across the mapped field.');
+	assert(
+		data.subarray(285 * 600, 310 * 600).some((pixel, index) => {
+			const x = index % 600;
+			return x >= 120 && x < 300 && pixel < 80;
+		}),
+		'Print the student number in the cleared field.'
+	);
+	assert.deepEqual(f.objects.get(original.objectKey), template);
+	f.sqlite.exec("UPDATE enrollment SET finalized_grades=0 WHERE id='e'");
+	await assert.rejects(download(), hasStatus(409));
+});
 
 test('area setup is admin-only, revision checked, survives reload and resets on image replacement', async (t) => {
 	const f = fixture(t);
