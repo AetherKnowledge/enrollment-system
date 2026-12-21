@@ -908,14 +908,33 @@ test('staff can drop and reenroll in the same term without losing the dropped re
 		const original = f.sqlite
 			.prepare('SELECT * FROM enrollment_subject WHERE enrollment_id=? ORDER BY id')
 			.all(first.enrollmentId);
+		const notes =
+			role === Role.ADMIN ? 'Requested withdrawal at the registrar counter.' : undefined;
+		const dropInput = { ...reference, reason: 'financial', notes };
+		await assert.rejects(f.dropEnrollment(reference));
+		await assert.rejects(f.dropEnrollment({ ...dropInput, reason: 'invalid' }));
+		await assert.rejects(f.dropEnrollment({ ...dropInput, notes: 'x'.repeat(1001) }));
+		assert.equal(
+			f.sqlite.prepare('SELECT status FROM enrollment WHERE id=?').get(first.enrollmentId).status,
+			'enrolled'
+		);
 		for (const deniedRole of [Role.STUDENT, null]) {
 			f.state.role = deniedRole;
-			await assert.rejects(f.dropEnrollment(reference), status(deniedRole ? 403 : 401));
+			await assert.rejects(f.dropEnrollment(dropInput), status(deniedRole ? 403 : 401));
 		}
 		f.state.role = role;
-		await assert.rejects(f.dropEnrollment({ ...reference, userId: 'caller' }), status(404));
+		await assert.rejects(f.dropEnrollment({ ...dropInput, userId: 'caller' }), status(404));
 		f.state.dropEmailFail = role === Role.REGISTRAR;
-		const dropped = await f.dropEnrollment(reference);
+		const dropped = await f.dropEnrollment({
+			...dropInput,
+			notes: notes ? `  ${notes}  ` : undefined
+		});
+		assert.deepEqual(
+			f.sqlite
+				.prepare('SELECT reason, notes FROM enrollment_drop_details WHERE enrollment_id=?')
+				.get(first.enrollmentId),
+			{ reason: 'financial', notes: notes ?? null }
+		);
 		assert.equal(
 			f.sqlite
 				.prepare(
@@ -926,10 +945,17 @@ test('staff can drop and reenroll in the same term without losing the dropped re
 		);
 		assert.equal(dropped.notificationSent, role === Role.ADMIN);
 		assert.equal(f.state.dropEmails.at(-1)[0], role + '@example.com');
+		assert.doesNotMatch(JSON.stringify(f.state.dropEmails.at(-1)), /financial|registrar counter/i);
+		const notice = f.sqlite
+			.prepare(
+				"SELECT message FROM notification WHERE type='enrollment_dropped' AND enrollment_id=?"
+			)
+			.get(first.enrollmentId);
+		assert.doesNotMatch(notice.message, /financial|registrar counter/i);
 		const saved = f.sqlite.prepare('SELECT * FROM enrollment WHERE id=?').get(first.enrollmentId);
 		assert.equal(saved.status, 'dropped');
 		assert.ok(saved.dropped_at);
-		await assert.rejects(f.dropEnrollment(reference), status(409));
+		await assert.rejects(f.dropEnrollment({ ...reference, reason: 'financial' }), status(409));
 		await assert.rejects(f.verifyEnrollmentClearance(reference), status(409));
 		await assert.rejects(
 			f.updateEnrollmentGrades({
@@ -1104,7 +1130,7 @@ test('clearance verification enforces staff access, ownership and grade finaliza
 		assert.equal((await f.verifyEnrollmentClearance(reference)).submittedClearance, true);
 		assert.equal(f.db.select().from(schema.enrollment).get().submittedClearance, true);
 		assert.equal(f.db.select().from(schema.enrollment).get().status, 'completed');
-		await assert.rejects(f.dropEnrollment(reference), status(409));
+		await assert.rejects(f.dropEnrollment({ ...reference, reason: 'financial' }), status(409));
 		await assert.rejects(f.verifyEnrollmentClearance(reference), status(409));
 	}
 });

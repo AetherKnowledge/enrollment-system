@@ -137,7 +137,12 @@ test('reports distinguish students from attempts and honor historical academic f
 	const historical = f.get('report=completion&schoolYearStart=2025&semester=2&section=C');
 	assert.equal(historical.rows[0].enrollmentId, 'old');
 	assert.equal(historical.rows[0].cells.at(-1), 'Historical enrollment');
-	assert.equal(f.get('report=dropped').rows[0].cells.at(-2), 'Not recorded');
+	assert.deepEqual(f.get('report=dropped').rows[0].cells.slice(-4), [
+		'Not recorded',
+		'Not recorded',
+		'',
+		'Historical'
+	]);
 	for (const kind of ['summary', 'grades', 'attention', 'completion', 'dropped']) {
 		const result = f.get(`report=${kind}`);
 		assert.ok(result.rows.every((row) => row.cells.length === result.columns.length));
@@ -208,6 +213,23 @@ test('page and full CSV export enforce staff access, validate filters, and neutr
 	assert.equal(summary.trimEnd().split('\r\n').at(-1), '"Total","","","1","3","1","5","4"');
 	const filtered = await f.csv('report=summary&programCode=BSIS').text();
 	assert.equal(filtered.trimEnd().split('\r\n').at(-1), '"Total","","","1","2","1","4","3"');
+	f.sqlite
+		.prepare('INSERT INTO enrollment_drop_details(enrollment_id, reason, notes) VALUES (?, ?, ?)')
+		.run('dropped', 'transfer', '=Internal follow-up');
+	assert.deepEqual(f.get('report=dropped').rows[0].cells.slice(-3), [
+		'Transfer to another school',
+		'=Internal follow-up',
+		'Historical'
+	]);
+	assert.match(
+		await f.csv('report=dropped').text(),
+		/"Transfer to another school","'=Internal follow-up"/
+	);
+	assert.doesNotMatch(await f.csv('report=summary').text(), /Internal follow-up/);
+	assert.throws(
+		() => f.csv('report=dropped', 'student'),
+		(cause) => isHttpError(cause) && cause.status === 403
+	);
 	for (const role of ['admin', 'registrar']) {
 		assert.equal(f.get('report=grades', role).rows.length, 8);
 		const response = f.csv('report=grades&programCode=BSIS', role);

@@ -1,9 +1,10 @@
 import { Role } from '#lib/Roles.js';
-import { getGradeConcerns } from '#lib/enrollment-grades.js';
+import { dropReasonLabels, getGradeConcerns, type DropReason } from '#lib/enrollment-grades.js';
 import {
 	clearanceSubmission,
 	curriculum,
 	enrollment,
+	enrollmentDropDetails,
 	enrollmentSubject,
 	program
 } from '#lib/schema.js';
@@ -42,7 +43,12 @@ const enrollmentReferenceSchema = z.object({
 	revision: z.number().int().nonnegative()
 });
 
-export const dropEnrollment = command(enrollmentReferenceSchema, async (data) => {
+const dropEnrollmentSchema = enrollmentReferenceSchema.extend({
+	reason: z.enum(Object.keys(dropReasonLabels) as DropReason[]),
+	notes: z.string().trim().max(1000).optional()
+});
+
+export const dropEnrollment = command(dropEnrollmentSchema, async (data) => {
 	const { locals } = getRequestEvent();
 	validateUser(locals, [Role.ADMIN, Role.REGISTRAR]);
 	const record = db.transaction(
@@ -68,6 +74,13 @@ export const dropEnrollment = command(enrollmentReferenceSchema, async (data) =>
 					revision: sql`${enrollment.revision} + 1`
 				})
 				.where(eq(enrollment.id, record.enrollment.id))
+				.run();
+			tx.insert(enrollmentDropDetails)
+				.values({
+					enrollmentId: record.enrollment.id,
+					reason: data.reason,
+					notes: data.notes || null
+				})
 				.run();
 			const message = createEnrollmentDroppedEmail(
 				record.user.name,

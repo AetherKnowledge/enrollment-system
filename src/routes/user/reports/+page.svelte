@@ -368,6 +368,8 @@
 											>
 												{cell}
 											</span>
+										{:else if data.columns[index] === 'Staff notes'}
+											<p class="max-w-sm wrap-anywhere whitespace-pre-wrap">{cell}</p>
 										{:else}
 											{cell}
 										{/if}

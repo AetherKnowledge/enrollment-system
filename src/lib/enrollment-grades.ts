@@ -46,3 +46,15 @@ export function getGradeConcerns(subjects: { grade: number | null }[], finalized
 		).length
 	};
 }
+export const dropReasonLabels = {
+	personal: 'Personal or family reasons',
+	financial: 'Financial reasons',
+	health: 'Health reasons',
+	academic: 'Academic reasons',
+	transfer: 'Transfer to another school',
+	schedule: 'Work or scheduling conflict',
+	other: 'Other',
+	undisclosed: 'Not disclosed'
+} as const;
+
+export type DropReason = keyof typeof dropReasonLabels;

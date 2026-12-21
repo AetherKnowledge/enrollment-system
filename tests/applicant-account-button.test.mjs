@@ -36,8 +36,8 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 		'enrollment-actions.js': `export async function correctEnrollment(){throw Error('Unexpected correction');}export async function voidEnrollment(){throw Error('Unexpected void');}export async function reopenEnrollment(){throw Error('Unexpected reopen');}
 			export function getEnrollmentSectionCapacity({section,schoolYearStart}){const full=section==='Z'&&schoolYearStart===2026;return {current:{occupied:full?50:32,limit:50,full,alreadyAssigned:false},refresh:async()=>{}};}`,
 		'clearance-actions.js': `export function getStudentClearance(){return {current:{current:null,submission:null,template:null}};}export const uploadClearance={};export async function sendClearanceForReview(){throw Error('Unexpected review');}export async function requestEnrollment(){throw Error('Unexpected request');}export async function rejectClearance(){throw Error('Unexpected rejection');}`,
-		'grades.js': `import {HandledHttpError} from '@sveltejs/kit/internal';window.gradeCalls=[];window.finalizeCalls=[];
-			export async function dropEnrollment(){return {success:true,status:'dropped',notificationSent:true};}
+		'grades.js': `import {HandledHttpError} from '@sveltejs/kit/internal';window.gradeCalls=[];window.finalizeCalls=[];window.dropCalls=[];
+			export async function dropEnrollment(data){window.dropCalls.push(data);return {success:true,status:'dropped',notificationSent:true};}
 			export async function completeEnrollmentFollowUp(){return {success:true,followUpCompletedAt:new Date()};}
 			export async function sendEnrollmentMeetingRequest(){return {success:true,meetingRequestSentAt:new Date()};}
 			export async function verifyEnrollmentClearance(){return {success:true,submittedClearance:true};}
@@ -82,7 +82,7 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 			{:else if mode==='grade-pending-account'}<EnrollmentDetails data={{audit:[],canCorrect:false,canVoid:false,canReopen:false,student:{id:'u',name:student.name,email:student.email,studentId:student.studentData.studentId,setupComplete:false},enrollment:current,isCurrent:true,gradeLockReason:'The student must complete account setup before grades can be edited or finalized.',canEdit:false,canEditFinalized:false,canFinalize:false}} />
 			{:else if mode==='grade-finalized'}<EnrollmentDetails data={{audit:[],canCorrect:false,canVoid:false,canReopen:false,student:{id:'u',name:student.name,email:student.email,studentId:student.studentData.studentId,setupComplete:true},enrollment:{...current,finalizedGrades:true,subjects:current.subjects},isCurrent:true,gradeLockReason:'Grades are finalized. An administrator must reopen this enrollment before making corrections.',canEdit:false,canEditFinalized:false,canFinalize:false}} />
 			{:else if mode==='grade-empty'}<EnrollmentDetails data={{audit:[],canCorrect:false,canVoid:false,canReopen:false,student:{id:'u',name:student.name,email:student.email,studentId:student.studentData.studentId,setupComplete:true},enrollment:{...current,subjects:[]},isCurrent:true,gradeLockReason:null,canEdit:true,canEditFinalized:false,canFinalize:true}} />
-			{:else if mode==='grade-current'}<EnrollmentDetails data={{audit:[],canCorrect:false,canVoid:false,canReopen:false,student:{id:'u',name:student.name,email:student.email,studentId:student.studentData.studentId,setupComplete:true},enrollment:current,isCurrent:true,gradeLockReason:null,canEdit:true,canEditFinalized:false,canFinalize:true}} />
+			{:else if mode==='grade-current'||mode==='grade-drop'}<EnrollmentDetails data={{audit:[],canCorrect:false,canVoid:false,canReopen:false,canDrop:mode==='grade-drop',student:{id:'u',name:student.name,email:student.email,studentId:student.studentData.studentId,setupComplete:true},enrollment:current,isCurrent:true,gradeLockReason:null,canEdit:true,canEditFinalized:false,canFinalize:true}} />
 			{:else if mode==='grade-past-admin'}<EnrollmentDetails data={{audit:[],canCorrect:false,canVoid:false,canReopen:false,student:{id:'u',name:student.name,email:student.email,studentId:student.studentData.studentId,setupComplete:true},enrollment:historical,isCurrent:false,gradeLockReason:null,canEdit:true,canEditFinalized:false,canFinalize:true}} />
 			{:else if mode==='grade-past'}<EnrollmentDetails data={{audit:[],canCorrect:false,canVoid:false,canReopen:false,student:{id:'u',name:student.name,email:student.email,studentId:student.studentData.studentId,setupComplete:true},enrollment:historical,isCurrent:false,gradeLockReason:null,canEdit:false,canEditFinalized:false,canFinalize:false}} />
 			{:else if mode==='empty-student'}<Student data={{student:{...student,applicant:null,studentData:null}}} />
@@ -367,6 +367,30 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 		).toBeVisible();
 		await expect(page.getByRole('spinbutton')).toHaveCount(0);
 		await expect(page.getByRole('button', { name: 'Save grades', exact: true })).toHaveCount(0);
+		await page.evaluate(() => window.show('grade-drop'));
+		await page.getByRole('button', { name: 'Drop enrollment', exact: true }).click();
+		const dropDialog = page.getByRole('dialog', { name: 'Drop enrollment' });
+		const confirmDrop = dropDialog.getByRole('button', { name: 'Drop enrollment', exact: true });
+		await expect(confirmDrop).toBeDisabled();
+		await dropDialog.getByLabel('Drop reason').selectOption('financial');
+		await dropDialog.getByLabel('Staff notes (optional)').fill('Asked to defer enrollment.');
+		await confirmDrop.click();
+		await expect(dropDialog).toBeHidden();
+		await expect(page.getByRole('region', { name: 'Drop details' })).toContainText(
+			'Financial reasons'
+		);
+		await expect(page.getByRole('region', { name: 'Drop details' })).toContainText(
+			'Asked to defer enrollment.'
+		);
+		assert.deepEqual(await page.evaluate(() => window.dropCalls), [
+			{
+				userId: 'u',
+				enrollmentId: 'current',
+				revision: 0,
+				reason: 'financial',
+				notes: 'Asked to defer enrollment.'
+			}
+		]);
 		await page.evaluate(() => window.show('teacher-grades'));
 		const firstGrade = page.getByLabel('Grade for SNAP201', { exact: true });
 		await expect(page.getByRole('spinbutton')).toHaveCount(1);

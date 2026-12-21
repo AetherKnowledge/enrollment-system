@@ -17,6 +17,7 @@ import { EmailApiType, notificationEventTypes } from './email';
 import type { TemplateDefinition } from './clearance/definition';
 import type { ClearanceReport } from './clearance/report';
 import type { Corners } from './clearance/clearance';
+import type { DropReason } from './enrollment-grades';
 
 const uuid = () =>
 	text('id')
@@ -319,6 +320,14 @@ export const enrollmentRelations = relations(enrollment, ({ one, many }) => ({
 	}),
 	subjects: many(enrollmentSubject)
 }));
+
+export const enrollmentDropDetails = sqliteTable('enrollment_drop_details', {
+	enrollmentId: text('enrollment_id')
+		.primaryKey()
+		.references(() => enrollment.id, { onDelete: 'cascade' }),
+	reason: text('reason').$type<DropReason>().notNull(),
+	notes: text('notes')
+});
 
 export const clearanceSubmission = sqliteTable(
 	'clearance_submission',

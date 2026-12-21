@@ -1,6 +1,7 @@
 import { Role } from '#lib/Roles.js';
 import { createCsv } from './csv';
 import {
+	dropReasonLabels,
 	formatGrade,
 	getEnrollmentLockReason,
 	getGradeConcerns,
@@ -10,6 +11,7 @@ import { reportTypes, type ReportKind, type ReportRow } from '#lib/reports.js';
 import {
 	curriculum,
 	enrollment,
+	enrollmentDropDetails,
 	enrollmentSubject,
 	program,
 	studentData,
@@ -99,12 +101,15 @@ export function getReports(
 			meetingRequestSentAt: enrollment.meetingRequestSentAt,
 			followUpCompletedAt: enrollment.followUpCompletedAt,
 			droppedAt: enrollment.droppedAt,
+			dropReason: enrollmentDropDetails.reason,
+			dropNotes: enrollmentDropDetails.notes,
 			currentEnrollmentId: studentData.currentEnrollmentId
 		})
 		.from(enrollment)
 		.innerJoin(studentData, eq(studentData.studentId, enrollment.studentId))
 		.innerJoin(user, eq(user.id, studentData.userId))
 		.innerJoin(curriculum, eq(curriculum.id, enrollment.curriculumId))
+		.leftJoin(enrollmentDropDetails, eq(enrollmentDropDetails.enrollmentId, enrollment.id))
 		.where(and(eq(user.role, Role.STUDENT), scope))
 		.orderBy(asc(user.name), asc(studentData.studentId), asc(enrollment.id))
 		.all();
@@ -155,7 +160,7 @@ export function getReports(
 					? [...baseColumns, 'Failed subjects', 'INC subjects', 'Follow-up', 'Needs attention']
 					: kind === 'completion'
 						? [...baseColumns, 'Grades', 'Clearance', 'Follow-up', 'Next-term enrollment']
-						: [...baseColumns, 'Dropped on', 'Record'];
+						: [...baseColumns, 'Dropped on', 'Drop reason', 'Staff notes', 'Record'];
 	const rows: ReportRow[] = [];
 	if (kind === 'summary') {
 		const groups = new Map<
@@ -242,6 +247,8 @@ export function getReports(
 									timeStyle: 'short'
 								}).format(record.droppedAt)
 							: 'Not recorded',
+						record.dropReason ? dropReasonLabels[record.dropReason] : 'Not recorded',
+						record.dropNotes ?? '',
 						record.currentEnrollmentId === record.id ? 'Current enrollment' : 'Historical'
 					]
 				});

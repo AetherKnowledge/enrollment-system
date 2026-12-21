@@ -323,6 +323,13 @@
       "when": 1797834040613,
       "tag": "0045_subject_catalog_display_term",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "6",
+      "when": 1797834896306,
+      "tag": "0046_enrollment_drop_details",
+      "breakpoints": true
     }
   ]
 }

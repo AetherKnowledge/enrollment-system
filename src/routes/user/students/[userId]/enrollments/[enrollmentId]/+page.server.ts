@@ -1,5 +1,11 @@
 import { Role } from '#lib/Roles.js';
-import { curriculum, enrollmentSubject, enrollmentAudit, user } from '#lib/schema.js';
+import {
+	curriculum,
+	enrollmentSubject,
+	enrollmentAudit,
+	enrollmentDropDetails,
+	user
+} from '#lib/schema.js';
 import {
 	canCorrectEnrollment,
 	canVoidEnrollment,
@@ -56,6 +62,14 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 				after: entry.after as EnrollmentSnapshot
 			})),
 		canDrop: canDropEnrollment(locals.user.role, record),
+		dropDetails:
+			record.enrollment.status === 'dropped'
+				? (db
+						.select({ reason: enrollmentDropDetails.reason, notes: enrollmentDropDetails.notes })
+						.from(enrollmentDropDetails)
+						.where(eq(enrollmentDropDetails.enrollmentId, record.enrollment.id))
+						.get() ?? null)
+				: null,
 		student: { ...record.user, studentId: record.student.studentId },
 		enrollment: { ...record.enrollment, curriculum: selectedCurriculum, subjects },
 		isCurrent,

@@ -12,10 +12,12 @@
 	import CORDownload from '#lib/components/CORDownload.svelte';
 	import { showSuccess, showYesNo } from '#lib/components/Popup/Popup.svelte.js';
 	import {
+		dropReasonLabels,
 		formatGrade,
 		getEnrollmentLockReason,
 		getGradeConcerns,
-		getSemesterGwa
+		getSemesterGwa,
+		type DropReason
 	} from '#lib/enrollment-grades.js';
 	import { getErrorMessage } from '#lib/errors.js';
 	import { beforeNavigate, refreshAll } from '$app/navigation';
@@ -54,6 +56,14 @@
 	);
 	let clearanceVerifiedHere = $state(false);
 	let droppedHere = $state(false);
+	let dropDialog: HTMLDialogElement;
+	let dropReason = $state<DropReason | ''>('');
+	let dropNotes = $state('');
+	let dropError = $state('');
+	const dropDetails = $derived(
+		data.dropDetails ??
+			(droppedHere && dropReason ? { reason: dropReason, notes: dropNotes.trim() } : null)
+	);
 	const clearanceVerified = $derived(clearanceVerifiedHere || data.enrollment.submittedClearance);
 	const clearanceReviewable = $derived(
 		!!data.clearance && clearanceCanSubmit(data.clearance.report)
@@ -128,35 +138,38 @@
 		if (busy) cancel();
 	});
 
-	async function drop() {
-		if (busy || !data.canDrop || enrollmentStatus !== 'enrolled') return;
+	function openDropDialog() {
+		dropReason = '';
+		dropNotes = '';
+		dropError = '';
+		dropDialog.showModal();
+	}
+
+	async function drop(event: SubmitEvent) {
+		event.preventDefault();
+		if (busy || !data.canDrop || enrollmentStatus !== 'enrolled' || !dropReason) return;
 		busy = true;
 		message = '';
 		success = '';
+		dropError = '';
 		try {
-			if (
-				!(await showYesNo({
-					title: 'Drop enrollment?',
-					message: `Drop ${data.student.name}'s current enrollment? Their subjects and grades will remain in history. They will be notified and can be enrolled again using this term and subject list.`,
-					warning: true,
-					yesText: 'Drop enrollment',
-					noText: 'Cancel'
-				}))
-			)
-				return;
 			const result = await dropEnrollment({
 				userId: data.student.id,
 				enrollmentId: data.enrollment.id,
-				revision: data.enrollment.revision
+				revision: data.enrollment.revision,
+				reason: dropReason,
+				notes: dropNotes
 			});
 			droppedHere = true;
+			dropDialog.close();
 			success = result.notificationSent
 				? 'Enrollment dropped and notification email sent.'
 				: 'Enrollment dropped. The notification email could not be sent.';
 			showSuccess(success);
 			await refreshAll();
 		} catch (cause) {
-			message = getErrorMessage(cause, 'Failed to drop enrollment. Please try again.');
+			if (droppedHere) message = 'Enrollment dropped. Reload to refresh the record.';
+			else dropError = getErrorMessage(cause, 'Failed to drop enrollment. Please try again.');
 		} finally {
 			busy = false;
 		}
@@ -356,7 +369,7 @@
 							type="button"
 							class="btn gap-2 btn-ghost text-error btn-sm"
 							disabled={busy}
-							onclick={drop}
+							onclick={openDropDialog}
 						>
 							<UserMinus class="size-4" aria-hidden="true" />Drop enrollment
 						</button>
@@ -398,6 +411,26 @@
 	</header>
 
 	<EnrollmentRecordActions {data} disabled={busy} />
+
+	{#if dropped}
+		<section class="portal-panel space-y-3 p-5 sm:p-6" aria-labelledby="drop-details-heading">
+			<h2 id="drop-details-heading" class="font-bold">Drop details</h2>
+			<dl class="space-y-3 text-sm">
+				<div>
+					<dt class="text-base-content/60">Drop reason</dt>
+					<dd class="font-semibold">
+						{dropDetails ? dropReasonLabels[dropDetails.reason] : 'Not recorded'}
+					</dd>
+				</div>
+				{#if dropDetails?.notes}
+					<div>
+						<dt class="text-base-content/60">Staff notes</dt>
+						<dd class="wrap-anywhere whitespace-pre-wrap">{dropDetails.notes}</dd>
+					</div>
+				{/if}
+			</dl>
+		</section>
+	{/if}
 
 	{#if lockReason}
 		<p
@@ -738,3 +771,67 @@
 		{/if}
 	</section>
 </div>
+
+<dialog
+	bind:this={dropDialog}
+	class="portal-dialog modal"
+	aria-labelledby="drop-enrollment-title"
+	aria-describedby="drop-enrollment-description"
+	oncancel={(event) => {
+		if (busy) event.preventDefault();
+	}}
+>
+	<div class="popup-accent-panel portal-dialog-panel modal-box max-w-lg overflow-hidden p-0">
+		<form class="portal-dialog-form" onsubmit={drop}>
+			<header class="portal-dialog-header">
+				<div>
+					<h2 id="drop-enrollment-title" class="portal-dialog-title">Drop enrollment</h2>
+					<p id="drop-enrollment-description" class="portal-dialog-description">
+						Drop this enrollment for {data.student.name}. Their subjects and grades will stay in
+						history, and the student will be notified.
+					</p>
+				</div>
+			</header>
+			<div class="portal-dialog-body">
+				<fieldset disabled={busy} class="space-y-4">
+					<label class="block space-y-2">
+						<span class="text-sm font-semibold">Drop reason</span>
+						<select class="select w-full bg-base-200" bind:value={dropReason} required>
+							<option value="" disabled>Choose a reason</option>
+							{#each Object.entries(dropReasonLabels) as [value, label] (value)}
+								<option {value}>{label}</option>
+							{/each}
+						</select>
+					</label>
+					<label class="block space-y-2">
+						<span class="text-sm font-semibold">Staff notes (optional)</span>
+						<textarea
+							class="textarea w-full bg-base-200"
+							bind:value={dropNotes}
+							maxlength="1000"
+							rows="3"></textarea>
+						<span class="block text-xs text-base-content/60">
+							Visible to authorized staff only.
+						</span>
+					</label>
+				</fieldset>
+				{#if dropError}
+					<p role="alert" class="mt-3 text-sm text-error">{dropError}</p>
+				{/if}
+			</div>
+			<footer class="portal-dialog-footer">
+				<button
+					type="button"
+					class="btn btn-outline"
+					disabled={busy}
+					onclick={() => dropDialog.close()}
+				>
+					Cancel
+				</button>
+				<button type="submit" class="btn btn-error" disabled={busy || !dropReason}>
+					{busy ? 'Dropping…' : 'Drop enrollment'}
+				</button>
+			</footer>
+		</form>
+	</div>
+</dialog>
