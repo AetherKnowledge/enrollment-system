@@ -282,7 +282,6 @@ export const enrollment = sqliteTable(
 			onDelete: 'set null'
 		}),
 		manualClearanceVerifierName: text('manual_clearance_verifier_name'),
-		enrollmentRequestedAt: integer('enrollment_requested_at', { mode: 'timestamp_ms' }),
 		meetingRequestSentAt: integer('meeting_request_sent_at', { mode: 'timestamp_ms' }),
 		followUpCompletedAt: integer('follow_up_completed_at', { mode: 'timestamp_ms' }),
 		// Claim a send without holding a database transaction open during email delivery.
@@ -328,6 +327,35 @@ export const enrollmentDropDetails = sqliteTable('enrollment_drop_details', {
 	reason: text('reason').$type<DropReason>().notNull(),
 	notes: text('notes')
 });
+
+export const enrollmentRequest = sqliteTable(
+	'enrollment_request',
+	{
+		id: uuid(),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		sourceEnrollmentId: text('source_enrollment_id').references(() => enrollment.id, {
+			onDelete: 'restrict'
+		}),
+		programCode: text('program_code').references(() => program.code, { onDelete: 'restrict' }),
+		schoolYearStart: integer('school_year_start').notNull(),
+		semester: integer('semester').notNull(),
+		yearLevel: integer('year_level').notNull(),
+		status: text('status', { enum: ['pending', 'enrolled', 'cancelled'] })
+			.notNull()
+			.default('pending'),
+		requestedAt: integer('requested_at', { mode: 'timestamp_ms' }).notNull(),
+		resultEnrollmentId: text('result_enrollment_id').references(() => enrollment.id, {
+			onDelete: 'restrict'
+		})
+	},
+	(table) => [
+		uniqueIndex('enrollment_request_pending_user_unique')
+			.on(table.userId)
+			.where(sql`${table.status} = 'pending'`)
+	]
+);
 
 export const clearanceSubmission = sqliteTable(
 	'clearance_submission',

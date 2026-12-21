@@ -16,9 +16,11 @@ import {
 	getEnrollmentContext,
 	getEnrollmentLockReason,
 	getEnrollmentPrerequisites,
-	getOutstandingEnrollmentSubjects
+	getNextEnrollmentPlacement,
+	getOutstandingEnrollmentSubjects,
+	requirePendingEnrollmentRequest
 } from '#lib/server/enrollment.js';
-import { error } from '@sveltejs/kit';
+import { error, isHttpError } from '@sveltejs/kit';
 import { getTeacherOptions } from '#lib/server/teacher-assignments.js';
 import { and, asc, eq, getTableColumns, or } from 'drizzle-orm';
 import { getStudentEnrollment } from './student-enrollment';
@@ -88,6 +90,10 @@ export function loadEnrollmentEditor({
 		: null;
 	if (record.student.currentEnrollmentId && !current)
 		error(409, 'Current enrollment is unavailable. Refresh and try again.');
+	const requestId = correction ? null : url.searchParams.get('requestId');
+	const request = requestId
+		? requirePendingEnrollmentRequest(db, requestId, userId, record.student.currentEnrollmentId)
+		: null;
 	const gradeConcerns = getGradeConcerns(
 		current && !correction
 			? db
@@ -109,19 +115,32 @@ export function loadEnrollmentEditor({
 		)
 		.orderBy(asc(program.code))
 		.all();
+	const editRequest = url.searchParams.get('edit') === '1';
 	const programCode =
-		url.searchParams.get('programCode')?.trim() ||
+		(!request || editRequest ? url.searchParams.get('programCode')?.trim() : '') ||
+		request?.programCode ||
 		programs.find((entry) => entry.code === (target ?? current)?.programCode)?.code ||
 		'';
-	const context =
-		programCode && !enrollmentLockReason
-			? getEnrollmentContext(db, userId, programCode, target?.curriculumId)
-			: null;
+	let context: ReturnType<typeof getEnrollmentContext> | null = null;
+	if (programCode && !enrollmentLockReason) {
+		try {
+			context = getEnrollmentContext(db, userId, programCode, target?.curriculumId);
+		} catch (cause) {
+			if (!request || !isHttpError(cause) || cause.status >= 500) throw cause;
+			// A program can lose its active curriculum while a request is pending.
+		}
+	}
 	const restoring = !correction && current?.status === 'dropped';
-	// Advance using the enrolled curriculum's calendar, even if the program changes.
-	const nextYear =
-		!correction && !!current && !restoring && current.semester >= current.curriculumSemesters;
+	const placement = target ?? request ?? getNextEnrollmentPlacement(current);
 	return {
+		request: request
+			? {
+					...request,
+					transfer:
+						!!current && !!request.programCode && request.programCode !== current.programCode
+				}
+			: null,
+		editRequest,
 		editing: target
 			? { enrollmentId: target.id, revision: target.revision, originalSubjects }
 			: null,
@@ -132,22 +151,13 @@ export function loadEnrollmentEditor({
 			...record.student,
 			name: record.name,
 			email: record.email,
-			yearLevel: target?.yearLevel ?? (current ? current.yearLevel + (nextYear ? 1 : 0) : 1),
-			semester:
-				target?.semester ??
-				(restoring ? current.semester : current && !nextYear ? current.semester + 1 : 1),
+			yearLevel: placement.yearLevel,
+			semester: placement.semester,
 			section: (target ?? current)?.section ?? ''
 		},
 		programs,
 		programCode: programCode ?? '',
-		schoolYearStart:
-			target?.schoolYearStart ??
-			(current ? current.schoolYearStart + (nextYear ? 1 : 0) : undefined) ??
-			Number(
-				new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', year: 'numeric' }).format(
-					new Date()
-				)
-			),
+		schoolYearStart: placement.schoolYearStart,
 		plan: context
 			? {
 					teachers: getTeacherOptions(db),
@@ -161,7 +171,7 @@ export function loadEnrollmentEditor({
 						? programCode === target.programCode
 							? originalSubjects.map((entry) => ({ id: entry.subjectId, units: entry.units }))
 							: null
-						: restoring
+						: restoring && programCode === current.programCode
 							? db
 									.select({ id: enrollmentSubject.subjectId, units: enrollmentSubject.units })
 									.from(enrollmentSubject)

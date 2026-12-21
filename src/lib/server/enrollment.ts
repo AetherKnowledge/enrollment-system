@@ -8,6 +8,7 @@ import {
 	user,
 	clearanceSubmission,
 	enrollment,
+	enrollmentRequest,
 	curriculum,
 	curriculumSubject,
 	enrollmentSubject,
@@ -19,9 +20,24 @@ import {
 } from '#lib/schema.js';
 import type { db, Transaction } from '#lib/server/db/index.js';
 import { error } from '@sveltejs/kit';
-import { and, count, desc, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
+import {
+	and,
+	asc,
+	count,
+	desc,
+	eq,
+	getTableColumns,
+	inArray,
+	isNotNull,
+	isNull,
+	ne,
+	notInArray,
+	or,
+	sql
+} from 'drizzle-orm';
 import { z } from 'zod';
-import { documentEnrollmentBlock } from '#lib/server/documents.js';
+import { alias } from 'drizzle-orm/sqlite-core';
+import { documentEnrollmentBlock, documentUploadBlock } from '#lib/server/documents.js';
 import { getClearancePolicy } from '#lib/server/clearance-settings.js';
 import { getMissingPrerequisites } from '#lib/subject-prerequisites.js';
 import { validateTeacherAssignments } from '#lib/server/teacher-assignments.js';
@@ -70,6 +86,7 @@ export const enrollStudentSchema = z.object({
 	programCode: z.string().trim().min(1, 'Program is required'),
 	curriculumId: z.string().trim().min(1, 'Curriculum is required'),
 	currentEnrollmentId: z.string().nullable(),
+	requestId: z.string().min(1).optional(),
 	acknowledgeGradeConcerns: z.boolean().default(false),
 	section: z.string().trim().min(1, 'Section is required'),
 	schoolYearStart: z.number().int().positive('School year start must be a positive integer'),
@@ -151,6 +168,246 @@ type EnrollmentSubjectValues = Omit<
 >;
 
 export { getEnrollmentLockReason } from '#lib/enrollment-grades.js';
+
+type EnrollmentDatabase = typeof db | Transaction;
+type PriorPlacement = {
+	schoolYearStart: number;
+	semester: number;
+	yearLevel: number;
+	curriculumSemesters: number;
+	status: typeof enrollment.$inferSelect.status;
+};
+
+export function getNextEnrollmentPlacement(current: PriorPlacement | null) {
+	if (!current)
+		return {
+			schoolYearStart: Number(
+				new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', year: 'numeric' }).format(
+					new Date()
+				)
+			),
+			semester: 1,
+			yearLevel: 1
+		};
+	const restore = current.status === 'dropped';
+	const advanceYear = !restore && current.semester >= current.curriculumSemesters;
+	return {
+		schoolYearStart: current.schoolYearStart + Number(advanceYear),
+		semester: restore ? current.semester : advanceYear ? 1 : current.semester + 1,
+		yearLevel: current.yearLevel + Number(advanceYear)
+	};
+}
+
+export function getPendingEnrollmentRequest(
+	database: EnrollmentDatabase,
+	userId: string,
+	currentEnrollmentId: string | null
+) {
+	return database
+		.select()
+		.from(enrollmentRequest)
+		.where(
+			and(
+				eq(enrollmentRequest.userId, userId),
+				eq(enrollmentRequest.status, 'pending'),
+				sql`${enrollmentRequest.sourceEnrollmentId} is ${currentEnrollmentId}`
+			)
+		)
+		.get();
+}
+
+export function requirePendingEnrollmentRequest(
+	database: EnrollmentDatabase,
+	requestId: string,
+	userId: string,
+	currentEnrollmentId: string | null
+) {
+	const request = getPendingEnrollmentRequest(database, userId, currentEnrollmentId);
+	if (request?.id !== requestId)
+		error(409, 'This enrollment request changed. Refresh and try again.');
+	return request;
+}
+
+function studentRequestContext(database: EnrollmentDatabase, userId: string) {
+	const owner = database
+		.select({ student: studentData, setupComplete: user.setupComplete })
+		.from(studentData)
+		.innerJoin(user, eq(user.id, studentData.userId))
+		.where(and(eq(user.id, userId), eq(user.role, Role.STUDENT)))
+		.get();
+	const current = owner?.student.currentEnrollmentId
+		? (database
+				.select({
+					...getTableColumns(enrollment),
+					curriculumSemesters: curriculum.semesters,
+					programCode: curriculum.programCode
+				})
+				.from(enrollment)
+				.innerJoin(curriculum, eq(curriculum.id, enrollment.curriculumId))
+				.where(
+					and(
+						eq(enrollment.id, owner.student.currentEnrollmentId),
+						eq(enrollment.studentId, owner.student.studentId)
+					)
+				)
+				.get() ?? null)
+		: null;
+	const eligible =
+		!!owner?.setupComplete &&
+		(owner.student.currentEnrollmentId === null ||
+			current?.status === 'dropped' ||
+			(current?.status === 'completed' && current.finalizedGrades && current.submittedClearance));
+	return { owner, current, eligible };
+}
+
+export function getStudentEnrollmentRequest(database: EnrollmentDatabase, userId: string) {
+	const { owner, current, eligible } = studentRequestContext(database, userId);
+	const request = owner
+		? getPendingEnrollmentRequest(database, userId, owner.student.currentEnrollmentId)
+		: null;
+	const programs =
+		eligible && !request?.programCode
+			? database
+					.select({ code: program.code, name: program.name })
+					.from(program)
+					.leftJoin(curriculum, eq(curriculum.id, program.activeCurriculumId))
+					.where(
+						and(
+							eq(program.isActive, true),
+							or(
+								current ? eq(program.code, current.programCode) : undefined,
+								and(
+									eq(curriculum.isActive, true),
+									isNull(curriculum.archivedAt),
+									isNotNull(curriculum.publishedAt)
+								)
+							)
+						)
+					)
+					.orderBy(asc(program.code))
+					.all()
+			: [];
+	return { eligible, programs, request: request ?? null };
+}
+
+export function submitStudentEnrollmentRequest(
+	database: typeof db,
+	userId: string,
+	programCode: string
+) {
+	return database.transaction(
+		(tx) => {
+			const { owner, current, eligible } = studentRequestContext(tx, userId);
+			if (!owner) error(404, 'Student not found.');
+			if (!eligible)
+				error(
+					409,
+					'Complete account setup and any required clearance before requesting enrollment.'
+				);
+			const sourceId = owner.student.currentEnrollmentId;
+			const existing = getPendingEnrollmentRequest(tx, userId, sourceId);
+			if (existing?.programCode === programCode) return { success: true };
+			if (existing?.programCode) error(409, 'You already have a pending enrollment request.');
+			getEnrollmentContext(tx, userId, programCode);
+			const block =
+				current && current.status !== 'dropped' ? documentUploadBlock(tx, userId, current) : null;
+			if (block) error(409, block);
+			if (existing) {
+				tx.update(enrollmentRequest)
+					.set({ programCode })
+					.where(eq(enrollmentRequest.id, existing.id))
+					.run();
+			} else {
+				tx.update(enrollmentRequest)
+					.set({ status: 'cancelled' })
+					.where(and(eq(enrollmentRequest.userId, userId), eq(enrollmentRequest.status, 'pending')))
+					.run();
+				tx.insert(enrollmentRequest)
+					.values({
+						userId,
+						sourceEnrollmentId: sourceId,
+						programCode,
+						...getNextEnrollmentPlacement(current),
+						requestedAt: new Date()
+					})
+					.run();
+			}
+			return { success: true };
+		},
+		{ behavior: 'immediate' }
+	);
+}
+
+export function listPendingEnrollmentRequests(database: EnrollmentDatabase) {
+	const activeCurriculum = alias(curriculum, 'requested_active_curriculum');
+	return database
+		.select({
+			request: enrollmentRequest,
+			name: user.name,
+			email: user.email,
+			studentId: studentData.studentId,
+			programName: program.name,
+			programActive: program.isActive,
+			previousSection: enrollment.section,
+			assignedCurriculum: {
+				id: curriculum.id,
+				name: curriculum.name,
+				programCode: curriculum.programCode,
+				publishedAt: curriculum.publishedAt
+			},
+			activeCurriculum: {
+				id: activeCurriculum.id,
+				name: activeCurriculum.name,
+				publishedAt: activeCurriculum.publishedAt,
+				archivedAt: activeCurriculum.archivedAt,
+				isActive: activeCurriculum.isActive
+			}
+		})
+		.from(enrollmentRequest)
+		.innerJoin(user, eq(user.id, enrollmentRequest.userId))
+		.innerJoin(studentData, eq(studentData.userId, user.id))
+		.leftJoin(program, eq(program.code, enrollmentRequest.programCode))
+		.leftJoin(
+			enrollment,
+			and(
+				eq(enrollment.id, enrollmentRequest.sourceEnrollmentId),
+				eq(enrollment.studentId, studentData.studentId)
+			)
+		)
+		.leftJoin(curriculum, eq(curriculum.id, enrollment.curriculumId))
+		.leftJoin(
+			activeCurriculum,
+			and(
+				eq(activeCurriculum.id, program.activeCurriculumId),
+				eq(activeCurriculum.programCode, program.code)
+			)
+		)
+		.where(
+			and(
+				eq(enrollmentRequest.status, 'pending'),
+				eq(user.role, Role.STUDENT),
+				sql`${enrollmentRequest.sourceEnrollmentId} is ${studentData.currentEnrollmentId}`
+			)
+		)
+		.orderBy(asc(enrollmentRequest.requestedAt))
+		.all()
+		.map(({ programActive, previousSection, assignedCurriculum, activeCurriculum, ...row }) => {
+			const continuing =
+				!!assignedCurriculum && assignedCurriculum.programCode === row.request.programCode;
+			const selected = continuing
+				? assignedCurriculum
+				: activeCurriculum?.isActive && !activeCurriculum.archivedAt
+					? activeCurriculum
+					: null;
+			const available = programActive && selected?.publishedAt ? selected : null;
+			return {
+				...row,
+				curriculumId: available?.id ?? null,
+				curriculumName: available?.name ?? null,
+				section: continuing ? previousSection : null
+			};
+		});
+}
 
 export function getOutstandingEnrollmentSubjects(
 	database: typeof db | Transaction,
@@ -264,6 +521,13 @@ export function getEnrollmentPlan(database: typeof db | Transaction, data: Enrol
 		error(409, 'Selected curriculum changed. Refresh and try again.');
 	if (context.student.currentEnrollmentId !== data.currentEnrollmentId)
 		error(409, 'Current enrollment changed. Refresh and try again.');
+	if (data.requestId)
+		requirePendingEnrollmentRequest(
+			database,
+			data.requestId,
+			data.userId,
+			data.currentEnrollmentId
+		);
 	const documentBlock = documentEnrollmentBlock(database, data.userId, data, selectedCurriculum);
 	if (documentBlock) error(409, documentBlock);
 	const duplicate = database

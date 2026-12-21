@@ -424,7 +424,7 @@
 											<Clock3 class="size-4 text-base-content/55" aria-hidden="true" />Enroll later
 										</span>
 										<span class="mt-1.5 block text-xs leading-relaxed text-base-content/55">
-											Open their record and enroll when ready.
+											The student chooses a program and requests enrollment after account setup.
 										</span>
 									</span>
 								</label>

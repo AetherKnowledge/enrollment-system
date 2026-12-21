@@ -228,8 +228,8 @@
 		<p
 			class="border-t border-base-300 bg-base-200/40 px-4 py-3 text-xs leading-relaxed text-base-content/60 sm:px-5"
 		>
-			Selecting a CSV imports valid rows immediately. Correct rejected rows below. Maximum 100
-			students and 256 KB per import.
+			Selecting a CSV creates student accounts for valid rows. Students choose a program after
+			account setup. Correct rejected rows below. Maximum 100 students and 256 KB per import.
 		</p>
 	</section>
 	{#if error}

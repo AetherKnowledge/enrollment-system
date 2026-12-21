@@ -34,7 +34,7 @@
 	}: {
 		data: NonNullable<PageData['plan']> &
 			Pick<PageData, 'student' | 'schoolYearStart'> &
-			Partial<Pick<PageData, 'gradeConcerns' | 'editing'>>;
+			Partial<Pick<PageData, 'gradeConcerns' | 'editing' | 'request'>>;
 	} = $props();
 	type SubjectRow = {
 		key: string;
@@ -276,6 +276,7 @@
 				programCode: data.program.code,
 				curriculumId: data.curriculum.id,
 				currentEnrollmentId: data.student.currentEnrollmentId,
+				...(data.request ? { requestId: data.request.id } : {}),
 				acknowledgeGradeConcerns: hasGradeConcerns,
 				section: section.trim(),
 				schoolYearStart: Number(schoolYearStart),

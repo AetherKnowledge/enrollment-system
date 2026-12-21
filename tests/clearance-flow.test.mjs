@@ -8,6 +8,7 @@ import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import * as kit from '@sveltejs/kit';
+import { migrationConfigThrough } from './migration-config.mjs';
 const require = createRequire(import.meta.url);
 function load(file, deps = {}) {
 	const { outputText } = ts.transpileModule(readFileSync(file, 'utf8'), {
@@ -76,11 +77,11 @@ function definition() {
 		]
 	};
 }
-function fixture(t) {
+function fixture(t, legacy = false) {
 	const sqlite = new Database(':memory:');
 	t.after(() => sqlite.close());
 	const db = drizzle(sqlite, { schema });
-	migrate(db, { migrationsFolder: 'drizzle' });
+	migrate(db, legacy ? migrationConfigThrough(t, 46) : { migrationsFolder: 'drizzle' });
 	sqlite.exec(
 		"INSERT INTO user(id,name,first_name,last_name,email,role) VALUES ('fixture-teacher','Fixture Teacher','Fixture','Teacher','fixture-teacher@example.invalid','teacher');"
 	);
@@ -227,12 +228,21 @@ function fixture(t) {
 			}
 		}
 	});
+	deps['#lib/server/teacher-assignments.js'] = load('src/lib/server/teacher-assignments.ts', deps);
+	const plan = load('src/lib/server/enrollment.ts', {
+		...deps,
+		'#lib/subject-prerequisites.js': load('src/lib/subject-prerequisites.ts', {
+			'#lib/enrollment-grades.js': load('src/lib/enrollment-grades.ts')
+		}),
+		'#lib/enrollment-grades.js': load('src/lib/enrollment-grades.ts')
+	});
 	const remote = load('src/lib/actions/clearance.remote.ts', {
 		'#lib/server/settings.js': load('src/lib/server/settings.ts', {
 			'../schema': schema,
 			'./db': { db }
 		}),
 		...deps,
+		'#lib/server/enrollment.js': plan,
 		'#lib/server/clearance-template.js': {},
 		'#lib/server/garage/files.js': files,
 		'#lib/server/clearance-workflow.js': workflow,
@@ -249,14 +259,18 @@ function fixture(t) {
 		'$app/paths': { resolve: (x) => x },
 		'$app/env/private': { ORIGIN: 'http://localhost' }
 	});
-	deps['#lib/server/teacher-assignments.js'] = load('src/lib/server/teacher-assignments.ts', deps);
-	const plan = load('src/lib/server/enrollment.ts', {
+	const queueDeps = {
 		...deps,
-		'#lib/subject-prerequisites.js': load('src/lib/subject-prerequisites.ts', {
-			'#lib/enrollment-grades.js': load('src/lib/enrollment-grades.ts')
-		}),
-		'#lib/enrollment-grades.js': load('src/lib/enrollment-grades.ts')
-	});
+		'#lib/server/enrollment.js': plan,
+		'#lib/server/clearance-workflow.js': workflow,
+		'#lib/server/enrollment-queue.js': load('src/lib/server/enrollment-queue.ts', {
+			'#lib/schema.js': schema,
+			'#lib/components/Table/TableValues.js': load('src/lib/components/Table/TableValues.ts'),
+			'#lib/components/Filter/fields.js': load('src/lib/components/Filter/fields.ts'),
+			'#lib/enrollment-queue.js': load('src/lib/enrollment-queue.ts'),
+			'@sveltejs/kit': kit
+		})
+	};
 	return {
 		db,
 		sqlite,
@@ -266,6 +280,11 @@ function fixture(t) {
 		remote,
 		grades,
 		plan,
+		queue: (route, search = '', role = 'registrar') =>
+			load(`src/routes/user/${route}/+page.server.ts`, queueDeps).load({
+				locals: { user: { id: 'staff', role } },
+				url: new URL(`http://localhost/user/${route}?${search}`)
+			}),
 		config,
 		revision,
 		upload: () =>
@@ -297,6 +316,102 @@ function fixture(t) {
 	};
 }
 
+test('staff queues separate requests from clearances and filter the relevant academic placement', async (t) => {
+	const f = fixture(t);
+	const uploaded = await f.upload();
+	await f.remote.sendClearanceForReview({ submissionId: uploaded.submission.id });
+	f.sqlite.exec(`
+		INSERT INTO curriculum(id,program_code,name,year_levels,semesters,published_at)
+			VALUES ('c-new','BSIS','New active curriculum',4,2,2);
+		UPDATE program SET active_curriculum_id='c-new' WHERE code='BSIS';
+	`);
+	f.state.userId = 'other';
+	await f.remote.requestEnrollment({ programCode: 'BSIS' });
+
+	const clearances = (query) => f.queue('clearances', query);
+	const requests = (query) => f.queue('enrollment-requests', query);
+	assert.deepEqual(
+		clearances().rows.map(({ studentId }) => studentId),
+		['MA-001']
+	);
+	assert.deepEqual(
+		requests().rows.map(({ studentId }) => studentId),
+		['MA-002']
+	);
+	for (const query of ['q=STUDENT', 'q=ma-001', 'q=s%40example.invalid'])
+		assert.equal(clearances(query).total, 1);
+	for (const query of ['q=OTHER', 'q=ma-002', 'q=other%40example.invalid'])
+		assert.equal(requests(query).total, 1);
+	assert.equal(clearances('q=other').total, 0);
+	assert.equal(requests('q=student').total, 0);
+	const actualPlacement =
+		'filter.programCode=BSIS&filter.curriculumId=c&filter.schoolYearStart=2025&filter.yearLevel=1&filter.semester=2&filter.section=section%3AA';
+	assert.equal(clearances(actualPlacement).total, 1);
+	assert.equal(clearances('filter.curriculumId=c-new').total, 0);
+	assert.ok(clearances().options.curriculumId.some(({ value }) => value === 'c-new'));
+	assert.ok(requests().options.curriculumId.some(({ value }) => value === 'c'));
+	assert.equal(
+		requests(
+			'filter.curriculumId=c-new&filter.yearLevel=1&filter.semester=1&filter.section=unassigned'
+		).total,
+		1
+	);
+	assert.equal(requests('filter.section=section%3AA').total, 0);
+
+	f.state.role = 'registrar';
+	f.state.userId = 'staff';
+	await f.grades.verifyEnrollmentClearance(f.reference(uploaded.submission.id));
+	f.state.role = 'student';
+	f.state.userId = 's';
+	await f.remote.requestEnrollment({ programCode: 'BSIS' });
+	assert.equal(clearances().total, 0);
+	assert.deepEqual(clearances().options.programCode, [
+		{ value: 'BSIS', label: 'BSIS — Information Systems' }
+	]);
+	assert.ok(clearances().options.section.some(({ label }) => label === 'A'));
+	assert.equal(
+		requests(
+			'filter.programCode=BSIS&filter.curriculumId=c&filter.yearLevel=2&filter.semester=1&filter.section=section%3AA'
+		).total,
+		1
+	);
+	for (const route of ['clearances', 'enrollment-requests']) {
+		assert.throws(() => f.queue(route, '', 'student'), status(403));
+		assert.throws(() => f.queue(route, 'filter.semester=bad'), status(400));
+	}
+});
+
+test('migration carries a pending clearance-era enrollment request forward for program selection', async (t) => {
+	const f = fixture(t, true);
+	f.sqlite.exec(
+		"UPDATE enrollment SET status='completed', submitted_clearance=1, enrollment_requested_at=1234 WHERE id='e'"
+	);
+	f.sqlite.exec(`
+		INSERT INTO enrollment(id,student_id,curriculum_id,section,school_year_start,semester,year_level,status,enrollment_requested_at)
+		VALUES ('historical','MA-001','c','A',2024,2,1,'completed',1111)
+	`);
+	migrate(f.db, { migrationsFolder: 'drizzle' });
+	const [queued] = f.plan.listPendingEnrollmentRequests(f.db);
+	assert.equal(queued.request.programCode, null);
+	assert.equal(queued.request.requestedAt.getTime(), 1234);
+	assert.deepEqual(
+		[queued.request.schoolYearStart, queued.request.yearLevel, queued.request.semester],
+		[2026, 2, 1]
+	);
+	await f.remote.requestEnrollment({ programCode: 'BSIS' });
+	const [updated] = f.plan.listPendingEnrollmentRequests(f.db);
+	assert.equal(updated.request.id, queued.request.id);
+	assert.equal(updated.request.programCode, 'BSIS');
+	assert.deepEqual(
+		f.sqlite
+			.prepare(
+				"SELECT status, result_enrollment_id, requested_at FROM enrollment_request WHERE source_enrollment_id='historical'"
+			)
+			.get(),
+		{ status: 'enrolled', result_enrollment_id: 'e', requested_at: 1111 }
+	);
+});
+
 test('finalize → private checked upload → student request → staff verification → enrollment gate', async (t) => {
 	const f = fixture(t);
 	f.sqlite.exec('UPDATE enrollment SET finalized_grades=0');
@@ -315,7 +430,7 @@ test('finalize → private checked upload → student request → staff verifica
 		0
 	);
 	assert.throws(() => f.plan.getEnrollmentPlan(f.db, f.next()), status(409));
-	await assert.rejects(f.remote.requestEnrollment({ enrollmentId: 'e' }), status(409));
+	await assert.rejects(f.remote.requestEnrollment({ programCode: 'BSIS' }), status(409));
 	f.state.role = 'registrar';
 	f.state.userId = 'staff';
 	await assert.rejects(
@@ -349,19 +464,25 @@ test('finalize → private checked upload → student request → staff verifica
 		f.grades.verifyEnrollmentClearance(f.reference(result.submission.id)),
 		status(409)
 	);
-	await assert.rejects(f.remote.requestEnrollment({ enrollmentId: 'e' }), status(403));
+	await assert.rejects(f.remote.requestEnrollment({ programCode: 'BSIS' }), status(403));
 	f.state.role = 'student';
 	f.state.userId = 'other';
-	await assert.rejects(f.remote.requestEnrollment({ enrollmentId: 'e' }), status(404));
+	await assert.rejects(f.remote.requestEnrollment({ programCode: 'unknown' }), status(404));
 	f.state.userId = 's';
-	await f.remote.requestEnrollment({ enrollmentId: 'e' });
-	const request = f.workflow.clearanceRequests(f.db)[0];
-	assert(request.enrollmentRequestedAt instanceof Date);
-	await f.remote.requestEnrollment({ enrollmentId: 'e' });
-	assert.deepEqual(f.workflow.clearanceRequests(f.db), [request]);
+	await f.remote.requestEnrollment({ programCode: 'BSIS' });
+	const [request] = f.plan.listPendingEnrollmentRequests(f.db);
+	assert(request.request.requestedAt instanceof Date);
+	assert.equal(request.request.sourceEnrollmentId, 'e');
+	assert.equal(request.request.programCode, 'BSIS');
+	assert.deepEqual(
+		[request.request.schoolYearStart, request.request.yearLevel, request.request.semester],
+		[2026, 2, 1]
+	);
+	await f.remote.requestEnrollment({ programCode: 'BSIS' });
+	assert.deepEqual(f.plan.listPendingEnrollmentRequests(f.db), [request]);
 	f.sqlite.exec("UPDATE student SET enrollment_id=NULL WHERE user_id='s'");
 	assert.equal(
-		f.workflow.clearanceRequests(f.db).length,
+		f.plan.listPendingEnrollmentRequests(f.db).length,
 		0,
 		'Consumed/current-enrollment scope removes completed requests.'
 	);
@@ -836,7 +957,7 @@ test('paper clearance still blocks enrollment until explicit authorized staff ve
 	const f = fixture(t);
 	policy(f, { automatedClearanceVerificationEnabled: false });
 	await assert.rejects(f.upload(), status(409));
-	await assert.rejects(f.remote.requestEnrollment({ enrollmentId: 'e' }), status(409));
+	await assert.rejects(f.remote.requestEnrollment({ programCode: 'BSIS' }), status(409));
 	assert.throws(() => f.plan.getEnrollmentPlan(f.db, f.next()), status(409));
 	await assert.rejects(
 		f.grades.verifyEnrollmentClearance({ ...f.reference(), manualClearanceConfirmed: true }),
@@ -869,8 +990,8 @@ test('paper clearance still blocks enrollment until explicit authorized staff ve
 	assert.doesNotThrow(() => f.plan.getEnrollmentPlan(f.db, f.next()));
 	f.state.role = 'student';
 	f.state.userId = 's';
-	await f.remote.requestEnrollment({ enrollmentId: 'e' });
-	assert(f.workflow.clearanceRequests(f.db)[0].enrollmentRequestedAt instanceof Date);
+	await f.remote.requestEnrollment({ programCode: 'BSIS' });
+	assert(f.plan.listPendingEnrollmentRequests(f.db)[0].request.requestedAt instanceof Date);
 	policy(f, { automatedClearanceVerificationEnabled: true });
 	assert.doesNotThrow(() => f.plan.getEnrollmentPlan(f.db, f.next()));
 });

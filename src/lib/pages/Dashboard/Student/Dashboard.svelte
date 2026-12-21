@@ -139,7 +139,7 @@
 			</h2>
 			<p class="mt-2 text-sm text-base-content/70">
 				{droppedEnrollment.isCurrent
-					? "Contact the Registrar's Office if you have questions or want to enroll again. Your term and subject list have been retained."
+					? 'Open Enrollment to request reenrollment. Your term and subject list have been retained.'
 					: 'The dropped enrollment and its subjects remain available in your enrollment history.'}
 			</p>
 			{#if droppedEnrollment.droppedAt}

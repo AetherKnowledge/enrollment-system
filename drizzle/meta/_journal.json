@@ -330,6 +330,13 @@
       "when": 1797834896306,
       "tag": "0046_enrollment_drop_details",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1797837606555,
+      "tag": "0047_student_program_enrollment_requests",
+      "breakpoints": true
     }
   ]
 }

@@ -30,7 +30,8 @@ for (const [role, expected] of [
 		'admin',
 		[
 			'Dashboard',
-			'Enrollment Request',
+			'Enrollment Requests',
+			'Clearances',
 			'User Management',
 			'Masterlist',
 			'Subjects',
@@ -45,7 +46,8 @@ for (const [role, expected] of [
 		'registrar',
 		[
 			'Dashboard',
-			'Enrollment Request',
+			'Enrollment Requests',
+			'Clearances',
 			'Students',
 			'Masterlist',
 			'Subjects',
@@ -68,6 +70,13 @@ for (const [role, expected] of [
 		if (role === 'teacher') {
 			assert.equal(items.find((item) => item.label === 'Students').href, '/user/teacher/students');
 			assert.equal(items.find((item) => item.label === 'Subjects').href, '/user/teacher/subjects');
+		}
+		if (role === 'admin' || role === 'registrar') {
+			assert.equal(
+				items.find((item) => item.label === 'Enrollment Requests').href,
+				'/user/enrollment-requests'
+			);
+			assert.equal(items.find((item) => item.label === 'Clearances').href, '/user/clearances');
 		}
 		const users = items.find((item) => item.id === 'users');
 		if (role === 'admin') {

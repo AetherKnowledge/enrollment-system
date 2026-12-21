@@ -35,11 +35,11 @@ test(
 			window.paperMode=()=>{state.automatedClearanceVerificationEnabled=false;state.current.finalizedGrades=true;state.current.submittedClearance=false;state.submission=null;};window.paperApproved=()=>{state.current.submittedClearance=true;state.current.status='completed';};window.finalize=()=>{state.current.finalizedGrades=true;};window.checkPasses=false;window.identityReview=false;window.uploads=[];window.requests=[];window.failUpload=false;window.setTemplateTerm=(semester,schoolYear)=>{state.template.definition={semester,schoolYear,personalFields:[{field:"studentName"},{field:"studentNumber"}],officeRows:[{cleared:{},signature:{}}]};};
 			window.missingOfficeBoxes=()=>{state.template.definition.officeRows=[];};window.restoreOfficeBoxes=()=>{state.template.definition.officeRows=[{cleared:{},signature:{}}];};window.reject=()=>{state.submission.status='rejected';state.submission.rejectionReason='Please complete the Library signature.';};window.drop=()=>{state.current.status='dropped';};window.restoreEnrollment=()=>{state.current.status='enrolled';};
 			window.outdateIdentity=()=>{window.savedIdentity=state.submission.report.identity;state.submission.report.identity='deferred';};window.restoreIdentity=()=>{state.submission.report.identity=window.savedIdentity;};window.outdate=()=>{delete state.submission.report.officeCheckVersion;};window.restoreChecks=()=>{state.submission.report.officeCheckVersion=2;};window.verify=()=>{state.submission.status='verified';state.current.submittedClearance=true;state.current.status='completed';};
-			window.newTerm=()=>{state.current={...state.current,id:'next',status:'enrolled',finalizedGrades:false,submittedClearance:false,enrollmentRequestedAt:null};state.submission=null;};
+			window.newTerm=()=>{state.current={...state.current,id:'next',status:'enrolled',finalizedGrades:false,submittedClearance:false};state.submission=null;state.request=null;};
 			const check=(verdict)=>({label:'Upload: Printed form',verdict,detail:'Uploaded document evidence'});
-			export function getStudentClearance(){return {get current(){return state;}};}
+			export function getStudentClearance(){return {get current(){return {...state,enrollmentRequest:{eligible:!state.current||state.current.status==='dropped'||(state.current.status==='completed'&&state.current.finalizedGrades&&state.current.submittedClearance),programs:[{code:'BSIS',name:'Information Systems'}],request:state.request}};}};}
 			export const uploadClearance={fields:new Proxy({}, {get:(_,name)=>({as:(type,value)=>({name,type,...(value===undefined?{}:{value})})})}),enhance:callback=>({onsubmit:async event=>{event.preventDefault();const element=event.currentTarget;let result;await callback({element,get result(){return result;},submit:async()=>{if(window.transportFailure)throw Error('PRIVATE connection details');if(window.largeUpload)error(413,'PRIVATE proxy details');if(window.failUpload){result={success:false,report:null,submission:null,failure:{code:'CLR-UPLOAD',message:'The system could not store your clearance file. Try again later or contact the Registrar.',refreshRequired:false}};return true;}if(window.deferUpload)await new Promise(resolve=>window.finishUpload=resolve);const data=new FormData(element);window.uploads.push({name:data.get('file')?.name,corners:data.get('corners'),revision:data.get('revision'),enrollmentId:data.get('enrollmentId')});const report={template:[{label:'Reference: Printed form',verdict:'pass',detail:'Saved reference evidence'},check(window.checkPasses?'pass':'fail'),{label:'Logo',verdict:'pass',detail:'Uploaded logo evidence'}],offices:window.checkPasses?[check('pass')]:[],identity:window.checkPasses?{verdict:window.identityReview?'review':'match',detail:window.identityReview?'Name needs manual verification':'Student number matches',name:{status:'exact',detected:'Student',expected:'Student',detail:'Name matches'},studentNumber:{status:'exact',detected:'MA-001',expected:'MA-001',detail:'Number matches'}}:'deferred',officeCheckVersion:2,identityCheckVersion:1,identityPresence:{name:{label:'Name writing',verdict:'pass',detail:'Present'},studentNumber:{label:'Number writing',verdict:'pass',detail:'Present'}}};window.lastReport=report;result={success:window.checkPasses,report};if(window.checkPasses){state.submission={id:'submission',filename:'clearance-reference.jpg',status:'ready',report};result.report=state.submission.report;window.lastReport=state.submission.report;}return true;}});}})};
-			export async function sendClearanceForReview(data){window.requests.push(data);state.submission.status='requested';state.submission.requestedAt=new Date();} export async function requestEnrollment(data){window.enrollmentRequest=data;state.current.enrollmentRequestedAt=new Date();}`
+			export async function sendClearanceForReview(data){window.requests.push(data);state.submission.status='requested';state.submission.requestedAt=new Date();} export async function requestEnrollment(data){window.enrollmentRequest=data;state.request=data;}`
 			};
 			for (const [name, content] of Object.entries(files))
 				writeFileSync(path.join(root, name), content);
@@ -87,7 +87,7 @@ test(
 			const reminder = page.getByRole('region', { name: 'Clearance reminder', exact: true });
 			await expect(reminder).toHaveCount(0);
 			await page.evaluate(() => window.finalize());
-			const enroll = page.getByRole('button', { name: 'Enroll', exact: true });
+			const enroll = page.getByRole('button', { name: 'Request enrollment', exact: true });
 			await expect(enroll).toHaveCount(0);
 			await expect(
 				page.getByRole('link', { name: 'Download clearance', exact: true })
@@ -110,7 +110,7 @@ test(
 				reminder.getByRole('link', { name: 'Open clearance', exact: true })
 			).toHaveAttribute('href', '/user/enrollment#clearance');
 			await page.evaluate(() => window.drop());
-			await expect(reminder).toHaveCount(0);
+			await expect(reminder.getByRole('heading', { name: 'Choose your program' })).toBeVisible();
 			await expect(page.getByLabel('Upload clearance', { exact: true })).toHaveCount(0);
 			await page.evaluate(() => window.restoreEnrollment());
 			mkdirSync('.tmp', { recursive: true });
@@ -260,13 +260,16 @@ test(
 			).toBeVisible();
 			await expect(page.getByLabel('Upload clearance', { exact: true })).toBeVisible();
 			await page.evaluate(() => window.verify());
+			await page.getByLabel('Program', { exact: true }).selectOption('BSIS');
 			await expect(enroll).toBeEnabled();
 			await enroll.click();
 			await expect(enroll).toHaveCount(0);
 			await expect(
 				reminder.getByRole('heading', { name: 'Enrollment request sent' })
 			).toBeVisible();
-			assert.deepEqual(await page.evaluate(() => window.enrollmentRequest), { enrollmentId: 'e' });
+			assert.deepEqual(await page.evaluate(() => window.enrollmentRequest), {
+				programCode: 'BSIS'
+			});
 			await page.evaluate(() => window.newTerm());
 			await expect(reminder).toHaveCount(0);
 			await expect(
@@ -340,6 +343,7 @@ test(
 				reminder.getByRole('heading', { name: 'Submit your paper clearance', exact: true })
 			).toBeVisible();
 			await page.evaluate(() => window.paperApproved());
+			await page.getByLabel('Program', { exact: true }).selectOption('BSIS');
 			await expect(enroll).toBeEnabled();
 			// Unknown transport result must not permit duplicate upload or enrollment request.
 			await page.reload({ waitUntil: 'networkidle' });

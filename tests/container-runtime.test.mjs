@@ -49,6 +49,8 @@ function start(runtime, overrides = {}) {
 			INITIAL_ADMIN_PASSWORD: 'SeedTestPassword123',
 			INITIAL_TEACHER_EMAIL: '',
 			INITIAL_TEACHER_PASSWORD: '',
+			INITIAL_STUDENT_EMAIL: '',
+			INITIAL_STUDENT_PASSWORD: '',
 			...overrides
 		}
 	});

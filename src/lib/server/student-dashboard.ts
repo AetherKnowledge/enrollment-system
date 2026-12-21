@@ -48,9 +48,8 @@ export function buildStudentDashboard(
 	if (current?.status === 'dropped')
 		nextSteps.push({
 			id: 'dropped',
-			title: 'Contact the Registrar about reenrollment',
-			detail:
-				'Your current enrollment was dropped. The Registrar can help you enroll again using the same term and subjects.'
+			title: 'Request reenrollment',
+			detail: 'Open Enrollment to pick a program and request reenrollment for the same term.'
 		});
 	const meetingRequests = (record?.enrollments ?? []).flatMap((entry) => {
 		if (

@@ -1,9 +1,12 @@
 import { error } from '@sveltejs/kit';
-import { and, eq, isNotNull, or, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
+import { Role } from '#lib/Roles.js';
 import {
 	clearanceSubmission,
 	clearanceTemplate,
+	curriculum,
 	enrollment,
+	program,
 	studentData,
 	user
 } from '#lib/schema.js';
@@ -94,31 +97,6 @@ export function requestClearanceReview(database: typeof db, userId: string, subm
 		{ behavior: 'immediate' }
 	);
 }
-export function requestNextEnrollment(database: typeof db, userId: string, enrollmentId: string) {
-	return database.transaction(
-		(tx) => {
-			const record = getStudentEnrollment(tx, userId, enrollmentId);
-			const current = record.enrollment;
-			if (
-				record.student.currentEnrollmentId !== current.id ||
-				!record.user.setupComplete ||
-				current.status !== 'completed' ||
-				!current.finalizedGrades ||
-				!current.submittedClearance
-			)
-				error(409, 'The Registrar must verify clearance for your current enrollment first.');
-			if (current.enrollmentRequestedAt) return { success: true };
-			const documentBlock = documentUploadBlock(tx, userId, current);
-			if (documentBlock) error(409, documentBlock);
-			tx.update(enrollment)
-				.set({ enrollmentRequestedAt: new Date() })
-				.where(eq(enrollment.id, current.id))
-				.run();
-			return { success: true };
-		},
-		{ behavior: 'immediate' }
-	);
-}
 export function verifyClearanceSubmission(
 	database: Database,
 	enrollmentId: string,
@@ -195,19 +173,25 @@ export function rejectClearanceSubmission(
 	);
 }
 export function clearanceRequests(database: Database) {
-	const online = getClearancePolicy(database).automatedClearanceVerificationEnabled;
+	if (!getClearancePolicy(database).automatedClearanceVerificationEnabled) return [];
 	return database
 		.select({
 			userId: user.id,
 			name: user.name,
+			email: user.email,
 			studentId: studentData.studentId,
 			enrollmentId: enrollment.id,
+			programCode: curriculum.programCode,
+			programName: program.name,
+			curriculumId: curriculum.id,
+			curriculumName: curriculum.name,
 			schoolYearStart: enrollment.schoolYearStart,
 			semester: enrollment.semester,
-			enrollmentRequestedAt: enrollment.enrollmentRequestedAt
+			yearLevel: enrollment.yearLevel,
+			section: enrollment.section
 		})
 		.from(enrollment)
-		.leftJoin(clearanceSubmission, eq(enrollment.id, clearanceSubmission.enrollmentId))
+		.innerJoin(clearanceSubmission, eq(enrollment.id, clearanceSubmission.enrollmentId))
 		.innerJoin(
 			studentData,
 			and(
@@ -216,21 +200,17 @@ export function clearanceRequests(database: Database) {
 			)
 		)
 		.innerJoin(user, eq(user.id, studentData.userId))
+		.innerJoin(curriculum, eq(curriculum.id, enrollment.curriculumId))
+		.innerJoin(program, eq(program.code, curriculum.programCode))
 		.where(
 			and(
 				eq(enrollment.finalizedGrades, true),
+				eq(user.role, Role.STUDENT),
 				sql`${enrollment.status} NOT IN ('dropped','voided')`,
-				or(
-					and(eq(enrollment.submittedClearance, true), isNotNull(enrollment.enrollmentRequestedAt)),
-					online
-						? and(
-								eq(enrollment.submittedClearance, false),
-								eq(clearanceSubmission.status, 'requested')
-							)
-						: undefined
-				)
+				eq(enrollment.submittedClearance, false),
+				eq(clearanceSubmission.status, 'requested')
 			)
 		)
-		.orderBy(sql`coalesce(${enrollment.enrollmentRequestedAt}, ${clearanceSubmission.requestedAt})`)
+		.orderBy(clearanceSubmission.requestedAt)
 		.all();
 }

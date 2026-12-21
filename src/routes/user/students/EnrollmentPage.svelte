@@ -1,5 +1,6 @@
 <script lang="ts">
 	import EnrollmentEditor from './EnrollmentEditor.svelte';
+	import EnrollmentQuickReview from './EnrollmentQuickReview.svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { getErrorMessage } from '#lib/errors.js';
@@ -19,7 +20,10 @@
 					})
 				: resolve('/user/students/[userId]/enroll', { userId: data.student.userId })) +
 			'?' +
-			new URLSearchParams({ programCode: select.value });
+			new URLSearchParams({
+				programCode: select.value,
+				...(data.request ? { requestId: data.request.id, edit: '1' } : {})
+			});
 		loadingProgram = true;
 		try {
 			if (
@@ -95,6 +99,8 @@
 				</div>
 			</div>
 		</section>
+	{:else if data.request && !data.editRequest}
+		<EnrollmentQuickReview {data} />
 	{:else}
 		{#if data.restoringDropped}
 			<p
@@ -140,7 +146,8 @@
 						student: data.student,
 						schoolYearStart: data.schoolYearStart,
 						gradeConcerns: data.gradeConcerns,
-						editing: data.editing
+						editing: data.editing,
+						request: data.request
 					}}
 				/>
 			{/key}

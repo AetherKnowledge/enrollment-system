@@ -7,7 +7,7 @@ import { admin } from 'better-auth/plugins/admin';
 import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { ac, adminRole, teacherRole } from '../../auth-permissions.ts';
+import { ac, adminRole, studentRole, teacherRole } from '../../auth-permissions.ts';
 import * as schema from '../../schema.ts';
 import { nameFields, nameHooks } from '../auth-names.ts';
 import { seedAcademicData } from './seed-data.ts';
@@ -26,7 +26,7 @@ function createSeedAuth(db: ReturnType<typeof drizzle<typeof schema>>) {
 			admin({
 				defaultRole: Role.ADMIN,
 				ac,
-				roles: { [Role.ADMIN]: adminRole, [Role.TEACHER]: teacherRole }
+				roles: { [Role.ADMIN]: adminRole, [Role.TEACHER]: teacherRole, [Role.STUDENT]: studentRole }
 			})
 		]
 	});
@@ -37,12 +37,16 @@ async function main() {
 	const adminEmail = (process.env.INITIAL_ADMIN_EMAIL || 'admin@admin.com').trim().toLowerCase();
 	const teacherEmail = process.env.INITIAL_TEACHER_EMAIL?.trim().toLowerCase();
 	const teacherPassword = process.env.INITIAL_TEACHER_PASSWORD;
-	if (Boolean(teacherEmail) !== Boolean(teacherPassword))
-		throw new Error(
-			'Set both INITIAL_TEACHER_EMAIL and INITIAL_TEACHER_PASSWORD to seed a teacher.'
-		);
-	if (teacherEmail === adminEmail)
+	const studentEmail = process.env.INITIAL_STUDENT_EMAIL?.trim().toLowerCase();
+	const studentPassword = process.env.INITIAL_STUDENT_PASSWORD;
+	if (teacherPassword && teacherEmail === adminEmail)
 		throw new Error('INITIAL_TEACHER_EMAIL must differ from INITIAL_ADMIN_EMAIL.');
+	if (
+		studentEmail &&
+		studentPassword &&
+		(studentEmail === adminEmail || (teacherPassword && studentEmail === teacherEmail))
+	)
+		throw new Error('INITIAL_STUDENT_EMAIL must differ from the seeded staff emails.');
 
 	const sqlite = new Database(process.env.DATABASE_URL);
 	const db = drizzle(sqlite, { schema });
@@ -78,6 +82,48 @@ async function main() {
 				console.log('Created teacher user successfully');
 			}
 		}
+		if (studentEmail && studentPassword) {
+			const existing = db
+				.select({ role: schema.user.role, studentId: schema.studentData.studentId })
+				.from(schema.user)
+				.leftJoin(schema.studentData, eq(schema.studentData.userId, schema.user.id))
+				.where(eq(schema.user.email, studentEmail))
+				.get();
+			if (existing && (existing.role !== Role.STUDENT || !existing.studentId))
+				throw new Error('INITIAL_STUDENT_EMAIL already belongs to an incompatible account.');
+			if (!existing) {
+				const created = await getAuth().api.createUser({
+					body: {
+						email: studentEmail,
+						password: studentPassword,
+						role: Role.STUDENT,
+						name: 'Enrollment Test Student',
+						data: {
+							firstName: 'Enrollment',
+							middleName: 'Test',
+							lastName: 'Student',
+							setupComplete: true
+						}
+					}
+				});
+				try {
+					db.insert(schema.studentData)
+						.values({
+							studentId: `SEED-${created.user.id.slice(0, 12)}`,
+							userId: created.user.id,
+							address: 'Malolos, Bulacan',
+							contactNumber: '09170000000',
+							birthDate: '2005-01-01',
+							sex: 'female'
+						})
+						.run();
+				} catch (cause) {
+					db.delete(schema.user).where(eq(schema.user.id, created.user.id)).run();
+					throw cause;
+				}
+				console.log('Created test student without an enrollment.');
+			}
+		}
 		if (settings?.seeded) {
 			console.log('Database already seeded; skipping.');
 			return;
@@ -86,7 +132,7 @@ async function main() {
 		db.insert(schema.systemSettings).values({ id: 1 }).onConflictDoNothing().run();
 		const created = seedAcademicData(db, teacherId);
 		console.log(
-			`Added ${created.programs} programs, ${created.subjects} subjects, ${created.curricula} curricula, and ${created.students} students. No enrollments created.`
+			`Added ${created.programs} programs, ${created.subjects} subjects, and ${created.curricula} curricula. No enrollments created.`
 		);
 		if (
 			!db

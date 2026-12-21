@@ -33,7 +33,13 @@ const staff = [Role.ADMIN, Role.REGISTRAR];
 const items: SidebarItem[] = [
 	{ label: 'Dashboard', href: resolve('/user/dashboard'), icon: Gauge },
 	{
-		label: 'Enrollment Request',
+		label: 'Enrollment Requests',
+		href: resolve('/user/enrollment-requests'),
+		icon: ClipboardList,
+		roles: staff
+	},
+	{
+		label: 'Clearances',
 		href: resolve('/user/clearances'),
 		icon: ClipboardCheck,
 		roles: staff

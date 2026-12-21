@@ -14,6 +14,7 @@ import {
 import {
 	curriculumSubject,
 	enrollment,
+	enrollmentRequest,
 	enrollmentSubject,
 	studentData,
 	studentSequence,
@@ -744,6 +745,16 @@ export const enrollStudent = command(enrollStudentSchema, async (data) => {
 				tx.update(studentData)
 					.set({ currentEnrollmentId: result.id })
 					.where(eq(studentData.studentId, plan.student.studentId))
+					.run();
+				tx.update(enrollmentRequest)
+					.set({ status: 'enrolled', resultEnrollmentId: result.id })
+					.where(
+						and(
+							eq(enrollmentRequest.userId, plan.user.id),
+							eq(enrollmentRequest.status, 'pending'),
+							sql`${enrollmentRequest.sourceEnrollmentId} is ${data.currentEnrollmentId}`
+						)
+					)
 					.run();
 				const message = createEnrollmentConfirmationEmail({
 					name: plan.user.name,

@@ -4,6 +4,7 @@ import {
 	clearanceSubmission,
 	enrollment,
 	enrollmentAudit,
+	enrollmentRequest,
 	enrollmentSubject,
 	studentData
 } from '#lib/schema.js';
@@ -216,11 +217,21 @@ export function correctStudentEnrollment(
 			const termChanged =
 				data.schoolYearStart !== record.enrollment.schoolYearStart ||
 				data.semester !== record.enrollment.semester;
-			if (termChanged)
+			if (termChanged) {
 				tx.update(clearanceSubmission)
 					.set({ status: 'invalidated' })
 					.where(eq(clearanceSubmission.enrollmentId, record.enrollment.id))
 					.run();
+				tx.update(enrollmentRequest)
+					.set({ status: 'cancelled' })
+					.where(
+						and(
+							eq(enrollmentRequest.sourceEnrollmentId, record.enrollment.id),
+							eq(enrollmentRequest.status, 'pending')
+						)
+					)
+					.run();
+			}
 			tx.update(enrollment)
 				.set({
 					curriculumId: context.curriculum.id,
@@ -233,7 +244,6 @@ export function correctStudentEnrollment(
 					meetingRequestStartedAt: null,
 					followUpCompletedAt: null,
 					submittedClearance: termChanged ? false : record.enrollment.submittedClearance,
-					enrollmentRequestedAt: termChanged ? null : record.enrollment.enrollmentRequestedAt,
 					manualClearanceVerifiedAt: termChanged
 						? null
 						: record.enrollment.manualClearanceVerifiedAt,

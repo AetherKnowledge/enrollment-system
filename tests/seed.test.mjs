@@ -205,7 +205,7 @@ test('sample prerequisites exist in earlier terms for every curriculum and rerun
 	assert.deepEqual(db.select().from(schema.curriculumPrerequisite).all(), []);
 });
 
-test('seed CLI creates the admin and can add a teacher on rerun without changing existing data', () => {
+test('seed CLI can add a teacher and an unenrolled student without changing existing data', () => {
 	const directory = mkdtempSync(path.join(tmpdir(), 'enrollment-seed-test-'));
 	const filename = path.join(directory, 'seed.sqlite');
 	let sqlite;
@@ -221,8 +221,10 @@ test('seed CLI creates the admin and can add a teacher on rerun without changing
 			BETTER_AUTH_SECRET: 'seed-test-secret-for-local-testing-only',
 			INITIAL_ADMIN_EMAIL: ' Seed.Admin@example.com ',
 			INITIAL_ADMIN_PASSWORD: 'SeedTestPassword123',
-			INITIAL_TEACHER_EMAIL: '',
-			INITIAL_TEACHER_PASSWORD: ''
+			INITIAL_TEACHER_EMAIL: 'seed.admin@example.com',
+			INITIAL_TEACHER_PASSWORD: '',
+			INITIAL_STUDENT_EMAIL: '',
+			INITIAL_STUDENT_PASSWORD: 'UnusedStudentPassword123'
 		};
 		const runSeed = () =>
 			execFileSync(
@@ -240,11 +242,14 @@ test('seed CLI creates the admin and can add a teacher on rerun without changing
 
 		env.INITIAL_TEACHER_EMAIL = ' Seed.Teacher@example.com ';
 		env.INITIAL_TEACHER_PASSWORD = 'TeacherTestPassword123';
+		env.INITIAL_STUDENT_EMAIL = ' Seed.Student@example.com ';
+		env.INITIAL_STUDENT_PASSWORD = 'StudentTestPassword123';
 		const backfill = runSeed();
 		assert.match(backfill, /Created teacher user successfully/);
+		assert.match(backfill, /Created test student without an enrollment/);
 		assert.match(backfill, /Database already seeded; skipping/);
 		assert.doesNotMatch(backfill, /Added|Seeding complete/);
-		assert.doesNotMatch(runSeed(), /Created teacher user successfully/);
+		assert.doesNotMatch(runSeed(), /Created teacher user successfully|Created test student/);
 
 		sqlite = new Database(filename, { readonly: true });
 		const users = sqlite
@@ -253,14 +258,29 @@ test('seed CLI creates the admin and can add a teacher on rerun without changing
 		assert.deepEqual(users, [
 			{ email: 'seed.admin@example.com', name: 'Edited admin', role: 'student', setup_complete: 0 },
 			{
+				email: 'seed.student@example.com',
+				name: 'Enrollment Test Student',
+				role: 'student',
+				setup_complete: 1
+			},
+			{
 				email: 'seed.teacher@example.com',
 				name: 'Seed Teacher',
 				role: 'teacher',
 				setup_complete: 1
 			}
 		]);
-		assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM student').get().count, 0);
-		assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM account').get().count, 2);
+		assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM student').get().count, 1);
+		assert.equal(sqlite.prepare('SELECT enrollment_id FROM student').get().enrollment_id, null);
+		assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM enrollment').get().count, 0);
+		assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM account').get().count, 3);
+		assert.ok(
+			sqlite
+				.prepare(
+					"SELECT account.password FROM account JOIN user ON user.id = account.user_id WHERE user.email = 'seed.student@example.com' AND account.provider_id = 'credential'"
+				)
+				.get().password
+		);
 		assert.ok(
 			sqlite
 				.prepare(

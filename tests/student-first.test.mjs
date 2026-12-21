@@ -337,6 +337,9 @@ function fixture(t) {
 		...gradeCommands,
 		correctStudentEnrollment: corrections.correctStudentEnrollment,
 		getEnrollmentSectionCapacity,
+		requestEnrollment: (userId, programCode) =>
+			deps['#lib/server/enrollment.js'].submitStudentEnrollmentRequest(db, userId, programCode),
+		enrollmentRequests: () => deps['#lib/server/enrollment.js'].listPendingEnrollmentRequests(db),
 		pageLoad: load('src/routes/user/students/[userId]/enroll/+page.server.ts', deps).load,
 		enrollmentPage: (userId) =>
 			load('src/routes/user/students/[userId]/enroll/+page.server.ts', deps).load({
@@ -368,6 +371,67 @@ function fixture(t) {
 		})
 	};
 }
+test('a first enrollment request preselects the program and completes through staff enrollment', async (t) => {
+	const f = fixture(t);
+	const created = await f.createStudent(personal);
+	assert.throws(() => f.requestEnrollment(created.userId, 'BSIS'), status(409));
+	f.sqlite.prepare('UPDATE user SET setup_complete=1 WHERE id=?').run(created.userId);
+	f.requestEnrollment(created.userId, 'BSIS');
+	f.requestEnrollment(created.userId, 'BSIS');
+	const [queued] = f.enrollmentRequests();
+	assert.equal(f.enrollmentRequests().length, 1);
+	assert.equal(queued.request.programCode, 'BSIS');
+	assert.equal(queued.request.sourceEnrollmentId, null);
+	assert.equal(queued.request.yearLevel, 1);
+	assert.equal(queued.request.semester, 1);
+	const page = f.pageLoad({
+		locals: { user: { id: 'caller', role: Role.REGISTRAR }, session: {} },
+		params: { userId: created.userId },
+		url: new URL(`https://example.com/user/students/u/enroll?requestId=${queued.request.id}`)
+	});
+	assert.equal(page.request.sourceEnrollmentId, null);
+	assert.equal(page.plan.curriculum.id, 'c');
+	assert.equal(page.student.section, '');
+	assert.equal(page.schoolYearStart, queued.request.schoolYearStart);
+	const input = f.input(created, {
+		requestId: queued.request.id,
+		schoolYearStart: page.schoolYearStart,
+		subjects: [{ id: 's1', units: 3 }]
+	});
+	await assert.rejects(f.enrollStudent({ ...input, requestId: 'different-request' }), status(409));
+	const enrolled = await f.enrollStudent(input);
+	assert.equal(f.enrollmentRequests().length, 0);
+	assert.deepEqual(
+		f.sqlite
+			.prepare('SELECT status, result_enrollment_id FROM enrollment_request WHERE id=?')
+			.get(queued.request.id),
+		{ status: 'enrolled', result_enrollment_id: enrolled.enrollmentId }
+	);
+	assert.throws(() => f.requestEnrollment(created.userId, 'BSIS'), status(409));
+	f.sqlite
+		.prepare(
+			"UPDATE enrollment SET status='completed', finalized_grades=1, submitted_clearance=1 WHERE id=?"
+		)
+		.run(enrolled.enrollmentId);
+	f.sqlite.exec(`
+		INSERT INTO curriculum(id,program_code,name,published_at) VALUES ('next','BSIS','Next version',1000);
+		UPDATE program SET active_curriculum_id='next' WHERE code='BSIS';
+	`);
+	f.requestEnrollment(created.userId, 'BSIS');
+	const [returning] = f.enrollmentRequests();
+	const nextPage = f.pageLoad({
+		locals: { user: { id: 'caller', role: Role.REGISTRAR }, session: {} },
+		params: { userId: created.userId },
+		url: new URL(`https://example.com/user/students/u/enroll?requestId=${returning.request.id}`)
+	});
+	assert.equal(returning.request.sourceEnrollmentId, enrolled.enrollmentId);
+	assert.equal(nextPage.schoolYearStart, page.schoolYearStart);
+	assert.equal(nextPage.student.yearLevel, 1);
+	assert.equal(nextPage.student.semester, 2);
+	assert.equal(nextPage.student.section, input.section);
+	assert.equal(nextPage.plan.curriculum.id, 'c');
+});
+
 test('enrolling or moving a student respects the 50-seat section cap', async (t) => {
 	const f = fixture(t);
 	f.sqlite.exec(`

@@ -36,10 +36,13 @@ import {
 	getSubmission,
 	submissionInfo,
 	requestClearanceReview,
-	requestNextEnrollment,
 	rejectClearanceSubmission
 } from '#lib/server/clearance-workflow.js';
 import { uploadStudentClearance } from '#lib/server/clearance-upload.js';
+import {
+	getStudentEnrollmentRequest,
+	submitStudentEnrollmentRequest
+} from '#lib/server/enrollment.js';
 
 export const getStudentClearance = query(() => {
 	const { locals } = getRequestEvent();
@@ -60,6 +63,7 @@ export const getStudentClearance = query(() => {
 	const template = db.select().from(clearanceTemplate).where(eq(clearanceTemplate.id, 1)).get();
 	return {
 		...getClearancePolicy(db),
+		enrollmentRequest: getStudentEnrollmentRequest(db, locals.user.id),
 		current,
 		template: template
 			? {
@@ -134,11 +138,11 @@ export const sendClearanceForReview = command(
 	}
 );
 export const requestEnrollment = command(
-	z.object({ enrollmentId: z.string().min(1) }).strict(),
-	async ({ enrollmentId }) => {
+	z.object({ programCode: z.string().trim().min(1) }).strict(),
+	async ({ programCode }) => {
 		const { locals } = getRequestEvent();
 		validateUser(locals, [Role.STUDENT]);
-		const result = requestNextEnrollment(db, locals.user.id, enrollmentId);
+		const result = submitStudentEnrollmentRequest(db, locals.user.id, programCode);
 		await getStudentClearance().refresh();
 		return result;
 	}

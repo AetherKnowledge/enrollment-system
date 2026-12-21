@@ -13,21 +13,23 @@
 	const current = $derived(progress.current?.current);
 	const submission = $derived(progress.current?.submission);
 	const notice = $derived.by(() => {
-		if (!current?.finalizedGrades || ['dropped', 'voided'].includes(current.status)) return null;
-		if (current.submittedClearance)
-			return current.enrollmentRequestedAt
+		const enrollmentRequest = progress.current?.enrollmentRequest;
+		if (enrollmentRequest?.eligible)
+			return enrollmentRequest.request?.programCode
 				? {
 						title: 'Enrollment request sent',
-						detail: 'The Registrar will complete your next enrollment.',
+						detail: 'The Registrar will review your requested program.',
 						action: 'View enrollment',
 						waiting: true
 					}
 				: {
-						title: 'Clearance verified',
-						detail: 'Open Enrollment and select Enroll to request your next enrollment.',
+						title: current?.submittedClearance ? 'Clearance verified' : 'Choose your program',
+						detail: 'Open Enrollment to choose a program and send your request.',
 						action: 'Go to enrollment',
 						waiting: false
 					};
+		if (!current?.finalizedGrades || ['dropped', 'voided'].includes(current.status)) return null;
+		if (current.submittedClearance) return null;
 		if (progress.current?.automatedClearanceVerificationEnabled === false)
 			return {
 				title: 'Submit your paper clearance',

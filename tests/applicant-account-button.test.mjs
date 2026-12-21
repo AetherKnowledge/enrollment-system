@@ -48,6 +48,8 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 			import {load as loadMetadata} from '${sourcePath('src/routes/user/+layout.ts')}';
 			import {page} from './state.svelte.js';
 			import Editor from '${sourcePath('src/routes/user/students/EnrollmentEditor.svelte')}';
+			import QuickReview from '${sourcePath('src/routes/user/students/EnrollmentQuickReview.svelte')}';
+			import EnrollmentQueue from '${sourcePath('src/lib/components/EnrollmentQueue.svelte')}';
 			import Student from '${sourcePath('src/routes/user/students/[userId]/+page.svelte')}';
 			import MyEnrollment from '${sourcePath('src/routes/user/enrollment/+page.svelte')}';
 			import EnrollmentDetails from '${sourcePath('src/routes/user/students/EnrollmentDetails.svelte')}';
@@ -65,6 +67,7 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 			const curriculum={id:'c',name:'2026 Curriculum',programCode:'BSIS',program,yearLevels:2,semesters:2,publishedAt:new Date(),archivedAt:null,isActive:true};
 			const entries=[{id:'cs1',teacherId:'teacher',subjectId:'s1',subjectCode:'SNAP101',subjectName:'Published Introduction',yearLevel:1,semester:1,units:3},{id:'cs2',teacherId:'teacher',subjectId:'s2',subjectCode:'SNAP102',subjectName:'Published Programming',yearLevel:1,semester:2,units:4},{id:'cs3',teacherId:'teacher',subjectId:'s3',subjectCode:'SNAP201',subjectName:'Published Databases',yearLevel:2,semester:1,units:2}];
 			const subjects=[{id:'s1',code:'LIVE101',name:'Changed Introduction',isActive:true},{id:'s2',code:'LIVE102',name:'Other term',isActive:true},{id:'s3',code:'LIVE201',name:'Databases',isActive:true},{id:'s4',code:'EXTRA',name:'Extra subject',isActive:true}];
+			const queueData={rows:[{id:'queued',userId:'u',name:'Test Student',studentId:'MA-202610-000001',email:'stored@example.com',programCode:'BSIS',programName:'Information Systems',curriculumId:'c',curriculumName:'2026 Curriculum',schoolYearStart:2026,yearLevel:1,semester:1,section:'A'}],total:1,search:'',filters:{},options:{programCode:['ACT',{value:'BSIS',label:'BSIS — Information Systems'}],curriculumId:[{value:'c',label:'2026 Curriculum'}],yearLevel:['1'],semester:['1'],section:[{value:'section:A',label:'A'}]}};
 			let current=$state({id:'current',revision:0,studentId:'MA-202610-000001',curriculumId:'c',curriculum,section:'B',schoolYearStart:2025,semester:1,yearLevel:2,status:'enrolled',finalizedGrades:false,enrolledAt:new Date(),subjects:[{id:'es1',subjectCode:'SNAP201',subjectName:'Published Databases',source:'curriculum',units:0.5,grade:null},{id:'es2',subjectCode:'LIVE101',subjectName:'Changed Introduction',source:'extra',units:1.25,grade:1.25}]});
 			window.applyTeacherGrades=(payload)=>{for(const edit of payload.grades) current.subjects.find(row=>row.id===edit.id).grade=edit.grade;current.revision++;};
 			const historical={...current,curriculumId:'old-curriculum',curriculum:{...curriculum,id:'old-curriculum',programCode:'BSIT',program:{...program,id:'it',code:'BSIT',name:'Information Technology'}},id:'old',schoolYearStart:2024,semester:2,yearLevel:1,section:'A',status:'withdrawn',subjects:[{id:'old-subject',subjectCode:'OLD101',subjectName:'Historical subject',source:'curriculum',units:1.5,grade:null}]};
@@ -73,6 +76,8 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 		<Topbar pageTitle={metadata.pageTitle} pageDescription={metadata.pageDescription} backHref={metadata.backHref} />
 		{#key mode+revision}
 			{#if mode==='enroll'}<Editor data={{student:{...applicant,studentId:applicant.applicationId,userId:'u',currentEnrollmentId:null,semester:1},program,curriculum,entries,subjects,teachers:[{id:'teacher',name:'Test Teacher',email:'teacher@example.com'}],prerequisites:{requirements:[],attempts:[]},schoolYearStart:2026}} />
+			{:else if mode.startsWith('quick-')}<QuickReview data={{student:{userId:'u',name:student.name,section:mode==='quick-first'?'':'B'},request:{id:'request',programCode:'BSIS',sourceEnrollmentId:mode==='quick-first'?null:'current',schoolYearStart:2026,yearLevel:1,semester:mode==='quick-first'?1:2,transfer:false},plan:{program,curriculum,entries,subjects,prerequisites:{requirements:[],attempts:[]}},gradeConcerns:{failedCount:0,incompleteCount:0}}} />
+			{:else if mode.startsWith('queue-')}<EnrollmentQueue data={queueData} kind={mode==='queue-requests'?'requests':'clearances'} />
 			{:else if mode==='student'}<Student data={{student}} />
 			{:else if mode==='my-enrollment'}<MyEnrollment data={{record:{studentId:student.studentData.studentId,currentEnrollmentId:'current',enrollments:[{...current,finalizedGrades:true,subjects:current.subjects.map(row=>row.id==='es1'?{...row,grade:null}:row)},historical]}}} />
 			{:else if mode==='my-enrollment-pending'}<MyEnrollment data={{record:{studentId:student.studentData.studentId,currentEnrollmentId:'current',enrollments:[current]}}} />
@@ -631,6 +636,62 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 			'href',
 			'/portal/user/students/import'
 		);
+		await page.evaluate(() => window.show('quick-first'));
+		const approve = page.getByRole('button', { name: 'Confirm enrollment', exact: true });
+		const sectionField = page.getByLabel('Section', { exact: true });
+		await expect(approve).toBeDisabled();
+		await expect(page.getByText('SNAP101 Published Introduction')).toBeVisible();
+		await expect(page.getByRole('link', { name: 'Edit enrollment details' })).toHaveAttribute(
+			'href',
+			'/portal/user/students/u/enroll?requestId=request&edit=1'
+		);
+		await sectionField.fill('Z');
+		await expect(page.getByText(/Section is full/)).toBeVisible();
+		await expect(approve).toBeDisabled();
+		await sectionField.fill('A');
+		await approve.click();
+		const quickFirst = await page.evaluate(() => window.accountCalls.at(-1));
+		assert.deepEqual(quickFirst.subjects, [{ id: 's1', units: 3 }]);
+		assert.equal(quickFirst.requestId, 'request');
+		assert.equal(quickFirst.section, 'A');
+		await page.evaluate(() => window.show('quick-returning'));
+		await expect(sectionField).toHaveValue('B');
+		await expect(approve).toBeEnabled();
+		await approve.click();
+		const quickReturning = await page.evaluate(() => window.accountCalls.at(-1));
+		assert.deepEqual(quickReturning.subjects, [{ id: 's2', units: 4 }]);
+		assert.equal(quickReturning.currentEnrollmentId, 'current');
+		assert.equal(quickReturning.section, 'B');
+		await page.evaluate(() => window.show('queue-requests'));
+		const queue = page.getByRole('table', { name: 'Enrollment requests' });
+		await expect(queue.getByRole('columnheader', { name: 'Curriculum' })).toBeVisible();
+		await expect(queue.getByRole('cell', { name: /stored@example\.com/ })).toBeVisible();
+		await expect(
+			queue.getByRole('link', { name: 'Review enrollment request for Test Student' })
+		).toHaveAttribute('href', '/portal/user/students/u/enroll?requestId=queued');
+		await expect(page.getByRole('searchbox', { name: 'Search students' })).toBeVisible();
+		await page.getByRole('button', { name: 'Filters', exact: true }).click();
+		const queueFilters = page.getByRole('dialog', { name: 'Filter records' });
+		await expect(queueFilters).toBeVisible();
+		await queueFilters.getByRole('button', { name: 'Program', exact: true }).click();
+		const programPicker = page.getByRole('dialog', { name: 'Search program' });
+		await expect(programPicker.getByRole('button', { name: 'ACT', exact: true })).toBeVisible();
+		await programPicker.getByRole('searchbox').fill('information');
+		await expect(
+			programPicker.getByRole('button', { name: 'BSIS — Information Systems' })
+		).toBeVisible();
+		await expect(programPicker.getByRole('button', { name: 'ACT', exact: true })).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await queueFilters.getByRole('button', { name: 'Year level', exact: true }).click();
+		await expect(page.getByRole('searchbox', { name: 'Search year level' })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await page.keyboard.press('Escape');
+		await page.evaluate(() => window.show('queue-clearances'));
+		await expect(
+			page
+				.getByRole('table', { name: 'Clearances' })
+				.getByRole('link', { name: 'Review clearance for Test Student' })
+		).toHaveAttribute('href', '/portal/user/students/u/enrollments/queued');
 		assert.deepEqual(errors, []);
 	} finally {
 		await browser?.close();

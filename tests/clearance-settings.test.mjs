@@ -130,6 +130,7 @@ function fixture(t, through) {
 		'#lib/schema.js': schema,
 		'#lib/clearance/clearance.js': core,
 		'#lib/server/clearance-workflow.js': {},
+		'#lib/server/enrollment.js': {},
 		'#lib/server/clearance-upload.js': {},
 		'#lib/clearance/definition.js': definitions,
 		'#lib/Roles.js': roles,

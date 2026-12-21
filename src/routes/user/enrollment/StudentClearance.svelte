@@ -41,6 +41,9 @@
 	const lifetime = new AbortController();
 	onDestroy(() => lifetime.abort());
 	const current = $derived(progress.current?.current);
+	const enrollmentRequest = $derived(progress.current?.enrollmentRequest);
+	const requested = $derived(!!enrollmentRequest?.request?.programCode);
+	let programCode = $state('');
 	const submission = $derived(progress.current?.submission);
 	const template = $derived(progress.current?.template);
 	const verified = $derived(
@@ -81,21 +84,23 @@
 		!!submission && clearanceNeedsIdentityReview(submission.report)
 	);
 	const statusLabel = $derived(
-		current?.enrollmentRequestedAt
+		requested
 			? 'Enrollment requested'
-			: current?.submittedClearance || submission?.status === 'verified'
-				? 'Verified by staff'
-				: submission?.status === 'requested' && currentChecks
-					? 'Awaiting review'
-					: !current?.finalizedGrades
-						? 'Awaiting grades'
-						: ready
-							? identityReviewNeeded
-								? 'Identity review needed'
-								: 'Ready for review'
-							: submission
-								? 'Upload needed'
-								: 'Not uploaded'
+			: current?.status === 'dropped'
+				? 'Dropped'
+				: current?.submittedClearance || submission?.status === 'verified'
+					? 'Verified by staff'
+					: submission?.status === 'requested' && currentChecks
+						? 'Awaiting review'
+						: !current?.finalizedGrades
+							? 'Awaiting grades'
+							: ready
+								? identityReviewNeeded
+									? 'Identity review needed'
+									: 'Ready for review'
+								: submission
+									? 'Upload needed'
+									: 'Not uploaded'
 	);
 	function cancelReplacement() {
 		replacing = false;
@@ -149,11 +154,18 @@
 		}
 	}
 	async function enroll() {
-		if (!current || !verified || current.enrollmentRequestedAt || busy || documentBlock) return;
+		if (
+			!enrollmentRequest?.eligible ||
+			requested ||
+			!programCode ||
+			busy ||
+			(verified && documentBlock)
+		)
+			return;
 		busy = true;
 		message = '';
 		try {
-			await requestEnrollment({ enrollmentId: current.id });
+			await requestEnrollment({ programCode });
 		} catch (cause) {
 			message = getErrorMessage(cause, 'Could not request enrollment.');
 		} finally {
@@ -177,32 +189,51 @@
 {/snippet}
 
 {#snippet enrollmentAction()}
-	{#if verified}
-		{#if current?.enrollmentRequestedAt}
+	{#if enrollmentRequest?.eligible}
+		{#if requested}
 			<p role="status" class="text-sm text-success">
-				Enrollment request sent. The Registrar will complete your next enrollment.
+				Enrollment request sent for {enrollmentRequest.request?.programCode}. The Registrar will
+				review it.
 			</p>
 		{:else}
-			<p class="text-sm text-success">
-				Clearance verified. Select Enroll to request your next enrollment.
-			</p>
-			{#if documentBlock}
+			{#if verified}
+				<p class="text-sm text-success">
+					Clearance verified. Choose a program for your next enrollment.
+				</p>
+			{/if}
+			{#if verified && documentBlock}
 				<p role="alert" class="text-sm">
 					{documentBlock}
 					<a class="link font-semibold" href="#required-documents">Upload required documents</a>
 				</p>
-			{:else if documents.error}
+			{:else if verified && documents.error}
 				<p role="alert" class="text-sm text-error">
 					Could not check required documents. Refresh before requesting enrollment.
+				</p>
+			{/if}
+			<div class="block max-w-md space-y-2 text-sm font-semibold">
+				<label for="request-program" class="block">Program</label>
+				<select id="request-program" class="select w-full" bind:value={programCode} disabled={busy}>
+					<option value="" disabled>Choose a program</option>
+					{#each enrollmentRequest.programs as program (program.code)}
+						<option value={program.code}>{program.code} — {program.name}</option>
+					{/each}
+				</select>
+			</div>
+			{#if !enrollmentRequest.programs.length}
+				<p class="text-sm text-base-content/65">
+					No programs are available for requests. Contact the Registrar.
 				</p>
 			{/if}
 			<button
 				type="button"
 				class="btn btn-primary btn-sm"
-				disabled={busy || !documents.current || !!documents.error || !!documentBlock}
+				disabled={busy ||
+					!programCode ||
+					(verified && (!documents.current || !!documents.error || !!documentBlock))}
 				onclick={enroll}
 			>
-				Enroll
+				Request enrollment
 				<ArrowRight size={15} aria-hidden="true" />
 			</button>
 		{/if}
@@ -215,10 +246,14 @@
 		class="portal-panel space-y-3 p-5 sm:p-6"
 		aria-label="Clearance and enrollment request"
 	>
-		<h2 class="text-lg font-bold">Paper clearance</h2>
-		{#if verified}
+		<h2 class="text-lg font-bold">
+			{!current || current.status === 'dropped' || verified
+				? 'Enrollment request'
+				: 'Paper clearance'}
+		</h2>
+		{#if enrollmentRequest?.eligible}
 			{@render enrollmentAction()}
-		{:else}
+		{:else if current && current.status !== 'dropped'}
 			{@render downloadForm()}
 			<p class="text-sm text-base-content/65">
 				Bring your completed paper clearance to the Registrar for verification.
@@ -240,10 +275,16 @@
 				<ClipboardCheck size={23} aria-hidden="true" />
 			</span>
 			<div class="min-w-0 flex-1 basis-52">
-				<h2 class="text-lg font-bold">Clearance and next enrollment</h2>
-				<p class="mt-1 text-sm text-base-content/65">
-					Get your clearance verified by the Registrar before enrolling.
-				</p>
+				<h2 class="text-lg font-bold">
+					{!current || current.status === 'dropped'
+						? 'Enrollment request'
+						: 'Clearance and next enrollment'}
+				</h2>
+				{#if current && current.status !== 'dropped'}
+					<p class="mt-1 text-sm text-base-content/65">
+						Get your clearance verified by the Registrar before enrolling.
+					</p>
+				{/if}
 			</div>
 			{#if current}
 				<span class="badge badge-outline text-xs">{statusLabel}</span>
@@ -256,14 +297,11 @@
 				</p>
 			{:else if !progress.current}
 				<p role="status" class="text-sm">Loading clearance status…</p>
-			{:else if !current}
-				<p class="text-sm text-base-content/65">
-					Your first enrollment is handled by the Registrar. Clearance upload becomes available
-					after grades for an assigned enrollment are finalized.
-				</p>
+			{:else if !current || current.status === 'dropped'}
+				{@render enrollmentAction()}
 			{:else}
 				<ol class="grid gap-2 sm:grid-cols-3" aria-label="Enrollment progress">
-					{#each [{ title: 'Download and upload', detail: 'Complete all office requirements', done: !!submission && currentChecks && ['ready', 'requested', 'verified'].includes(submission.status) }, { title: 'Registrar review', detail: 'Send your clearance for verification', done: verified }, { title: 'Enroll', detail: 'Request your next enrollment', done: !!current.enrollmentRequestedAt }] as step, i (step.title)}
+					{#each [{ title: 'Download and upload', detail: 'Complete all office requirements', done: !!submission && currentChecks && ['ready', 'requested', 'verified'].includes(submission.status) }, { title: 'Registrar review', detail: 'Send your clearance for verification', done: verified }, { title: 'Request enrollment', detail: 'Choose your program', done: requested }] as step, i (step.title)}
 						<li
 							class={`flex items-start gap-3 rounded-xl border p-3 ${step.done ? 'border-primary/20 bg-primary/5' : 'border-base-300'}`}
 						>

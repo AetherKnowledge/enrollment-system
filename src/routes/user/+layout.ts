@@ -3,8 +3,12 @@ import { resolve } from '$app/paths';
 
 const routeMeta: Record<string, { pageTitle?: string; pageDescription?: string }> = {
 	'/user/clearances': {
+		pageTitle: 'CLEARANCES',
+		pageDescription: 'Review and verify submitted student clearances.'
+	},
+	'/user/enrollment-requests': {
 		pageTitle: 'ENROLLMENT REQUESTS',
-		pageDescription: 'Review uploaded clearances before enrolling students.'
+		pageDescription: 'Review requested programs and complete student enrollments.'
 	},
 	'/user/dashboard': {
 		pageTitle: 'DASHBOARD',

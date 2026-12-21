@@ -351,7 +351,7 @@ export function createEnrollmentDroppedEmail(
 			'Your enrollment for this term has been marked as dropped by the Registrar or an administrator. It is no longer active.',
 		steps: [
 			'Review the dropped enrollment and its subjects in your enrollment history.',
-			"Contact the Registrar's Office if you have questions or would like to enroll again."
+			'Open Enrollment to choose a program and request reenrollment.'
 		],
 		note: 'Your enrollment record and subject history have been retained. Reenrollment can use the same term and subjects.'
 	});
