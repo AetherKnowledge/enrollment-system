@@ -22,6 +22,8 @@
 		code: '',
 		name: '',
 		description: '',
+		catalogYearLevel: undefined as number | undefined,
+		catalogSemester: undefined as number | undefined,
 		isActive: true
 	});
 	let draft = $state(emptyDraft());
@@ -35,6 +37,8 @@
 					code: record.code,
 					name: record.name,
 					description: record.description ?? '',
+					catalogYearLevel: record.catalogYearLevel ?? undefined,
+					catalogSemester: record.catalogSemester ?? undefined,
 					isActive: record.isActive
 				}
 			: emptyDraft();
@@ -51,7 +55,12 @@
 		let saved = false;
 		try {
 			if (selectedSubject) showLoading();
-			const payload = { ...draft, description: draft.description.trim() || null };
+			const payload = {
+				...draft,
+				description: draft.description.trim() || null,
+				catalogYearLevel: draft.catalogYearLevel ?? null,
+				catalogSemester: draft.catalogSemester ?? null
+			};
 			let created: Subject | undefined;
 			if (selectedSubject) await updateSubject({ ...payload, id: selectedSubject.id });
 			else created = await createSubject(payload);
@@ -159,6 +168,36 @@
 							bind:value={draft.description}
 							placeholder="Describe this subject"></textarea>
 					</div>
+
+					<fieldset class="space-y-2">
+						<legend class="text-sm font-semibold">
+							Catalog display <span class="font-normal text-base-content/50">(optional)</span>
+						</legend>
+						<div class="grid grid-cols-2 gap-3">
+							<div class="min-w-0 space-y-2">
+								<label for="subject-year-level" class="text-sm font-semibold">Year level</label>
+								<input
+									id="subject-year-level"
+									type="number"
+									min="1"
+									step="1"
+									class="input-bordered input w-full bg-base-200 text-sm"
+									bind:value={draft.catalogYearLevel}
+								/>
+							</div>
+							<div class="min-w-0 space-y-2">
+								<label for="subject-semester" class="text-sm font-semibold">Semester</label>
+								<input
+									id="subject-semester"
+									type="number"
+									min="1"
+									step="1"
+									class="input-bordered input w-full bg-base-200 text-sm"
+									bind:value={draft.catalogSemester}
+								/>
+							</div>
+						</div>
+					</fieldset>
 
 					<label
 						class="flex cursor-pointer items-start gap-3 rounded-xl border border-base-300 bg-base-200 p-4"

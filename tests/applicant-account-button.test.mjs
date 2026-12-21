@@ -33,7 +33,8 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 			export async function updateStudent(){throw Error('Unexpected student edit');}export async function createStudent(data){(window.createdStudents??=[]).push(data);return {userId:'u',invitationSent:true};}export async function createRegistrar(){throw new HandledHttpError({status:409,message:window.existingRole==='registrar'?'A registrar account already exists with this email.':'A student account already exists with this email.'});}export async function deleteApplicant(){};export async function createApplicant(){};export async function updateApplicant(){}`,
 		'popup.js': `export async function showYesNo(props){window.questions.push(props);return window.confirm;}
 			export function showLoading(){};export function showError(props){window.messages.push({type:'error',...(typeof props==='string'?{message:props}:props)});}export function showSuccess(message){window.messages.push({type:'success',message});}`,
-		'enrollment-actions.js': `export async function correctEnrollment(){throw Error('Unexpected correction');}export async function voidEnrollment(){throw Error('Unexpected void');}export async function reopenEnrollment(){throw Error('Unexpected reopen');}`,
+		'enrollment-actions.js': `export async function correctEnrollment(){throw Error('Unexpected correction');}export async function voidEnrollment(){throw Error('Unexpected void');}export async function reopenEnrollment(){throw Error('Unexpected reopen');}
+			export function getEnrollmentSectionCapacity({section,schoolYearStart}){const full=section==='Z'&&schoolYearStart===2026;return {current:{occupied:full?50:32,limit:50,full,alreadyAssigned:false},refresh:async()=>{}};}`,
 		'clearance-actions.js': `export function getStudentClearance(){return {current:{current:null,submission:null,template:null}};}export const uploadClearance={};export async function sendClearanceForReview(){throw Error('Unexpected review');}export async function requestEnrollment(){throw Error('Unexpected request');}export async function rejectClearance(){throw Error('Unexpected rejection');}`,
 		'grades.js': `import {HandledHttpError} from '@sveltejs/kit/internal';window.gradeCalls=[];window.finalizeCalls=[];
 			export async function dropEnrollment(){return {success:true,status:'dropped',notificationSent:true};}
@@ -151,8 +152,17 @@ test('enrollment page edits subjects, protects drafts, submits once, and opens c
 		await expect(page.getByRole('button', { name: 'Subject 1', exact: true })).toContainText(
 			'SNAP101'
 		);
-		await page.getByLabel('Section', { exact: true }).fill('B');
+		const section = page.getByLabel('Section', { exact: true });
+		const capacity = page.locator('#enrollment-section-capacity');
+		const enroll = page.getByRole('button', { name: 'Enroll Student', exact: true });
+		await section.fill('Z');
+		await expect(capacity).toContainText('50 of 50 seats filled. Section is full.');
+		await expect(section).toHaveAttribute('aria-invalid', 'true');
+		await expect(enroll).toBeDisabled();
 		await page.getByLabel('School year start', { exact: true }).fill('2025');
+		await expect(capacity).toHaveText('32 of 50 seats filled.');
+		await expect(enroll).toBeEnabled();
+		await section.fill('B');
 		await page.getByLabel('Units for subject 1', { exact: true }).fill('1.5');
 		await page.getByRole('button', { name: 'Add subject', exact: true }).click();
 		async function chooseSubject(index, code) {

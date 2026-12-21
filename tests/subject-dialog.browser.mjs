@@ -28,7 +28,7 @@ test(
 			'Harness.svelte': `<script>
 			import SubjectDialog from '${path.resolve('src/routes/user/subjects/SubjectDialog.svelte').replaceAll('\\', '/')}';
 			let dialog;
-			const subjects=Array.from({length:60},(_,i)=>({id:'s'+i,code:'IS'+String(i+101),name:i===1?'Fundamentals of Programming':i===2?'Database Systems':'Subject with a long name '+i,isActive:true,description:''}));
+			const subjects=Array.from({length:60},(_,i)=>({id:'s'+i,code:'IS'+String(i+101),name:i===1?'Fundamentals of Programming':i===2?'Database Systems':'Subject with a long name '+i,isActive:true,description:'',catalogYearLevel:3,catalogSemester:2}));
 			window.openEdit=()=>dialog.open(subjects[0]);
 		</script>
 		<button onclick={()=>dialog.open()}>New subject</button>
@@ -93,12 +93,16 @@ test(
 			await page.getByRole('button', { name: 'New subject', exact: true }).click();
 			await page.getByLabel('Name', { exact: true }).fill('Advanced Computing');
 			await page.getByLabel('Code', { exact: true }).fill('ADV101');
+			await page.getByLabel('Year level', { exact: true }).fill('2');
+			await page.getByLabel('Semester', { exact: true }).fill('1');
 			await expect(
 				page.getByRole('button', { name: 'Add prerequisite subject', exact: true })
 			).toHaveCount(0);
 			await page.evaluate(() => (window.deferSave = true));
 			await page.getByRole('button', { name: 'Create Subject', exact: true }).click();
 			await expect(page.getByLabel('Name', { exact: true })).toBeDisabled();
+			assert.equal(await page.evaluate(() => window.creations[0].catalogYearLevel), 2);
+			assert.equal(await page.evaluate(() => window.creations[0].catalogSemester), 1);
 			assert.equal(
 				await page.evaluate(() => Object.hasOwn(window.creations[0], 'prerequisiteIds')),
 				false
@@ -107,11 +111,17 @@ test(
 				window.deferSave = false;
 				window.finishSave();
 			});
-			await expect(page.locator('dialog')).not.toBeVisible();
+			await expect(page.getByRole('status')).toHaveText('Subject created successfully.');
+			await expect(page.getByLabel('Year level', { exact: true })).toHaveValue('');
+			await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 			await page.evaluate(() => window.openEdit());
+			await expect(page.getByLabel('Year level', { exact: true })).toHaveValue('3');
+			await expect(page.getByLabel('Semester', { exact: true })).toHaveValue('2');
+			await page.getByLabel('Semester', { exact: true }).fill('');
 			await page.getByLabel('Name', { exact: true }).fill('Edited catalog subject');
 			await page.getByRole('button', { name: 'Save changes', exact: true }).click();
 			assert.equal(await page.evaluate(() => window.updates[0].name), 'Edited catalog subject');
+			assert.equal(await page.evaluate(() => window.updates[0].catalogSemester), null);
 			assert.equal(
 				await page.evaluate(() => Object.hasOwn(window.updates[0], 'prerequisiteIds')),
 				false

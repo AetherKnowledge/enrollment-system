@@ -151,8 +151,17 @@ test('curriculum subjects require a valid teacher and keep the assignment when p
 
 test('curricula own independent rules; published versions stay frozen after catalog and draft edits', async (t) => {
 	const f = fixture(t);
-	const a = await f.subject.createSubject({ code: 'BASIC', name: 'Basic subject' });
+	const a = await f.subject.createSubject({
+		code: 'BASIC',
+		name: 'Basic subject',
+		catalogYearLevel: 2,
+		catalogSemester: 3
+	});
 	const b = await f.subject.createSubject({ code: 'ADV', name: 'Advanced subject' });
+	assert.equal(a.catalogYearLevel, 2);
+	assert.equal(a.catalogSemester, 3);
+	assert.equal(b.catalogYearLevel, null);
+	assert.equal(b.catalogSemester, null);
 	const subjects = [placement(a.id, 1, 1), placement(b.id, 1, 2, [a.id])];
 	const old = await f.curriculum.createCurriculum({
 		name: 'Original',
@@ -174,7 +183,21 @@ test('curricula own independent rules; published versions stay frozen after cata
 		f.helpers.getCurriculum(revision.id).entries.map((entry) => entry.prerequisiteIds),
 		[[], []]
 	);
-	await f.subject.updateSubject({ id: a.id, name: 'Renamed catalog subject', code: 'RENAMED' });
+	await assert.rejects(f.subject.updateSubject({ id: a.id, catalogYearLevel: 0 }));
+	await assert.rejects(f.subject.updateSubject({ id: a.id, catalogSemester: 1.5 }));
+	await f.subject.updateSubject({
+		id: a.id,
+		name: 'Renamed catalog subject',
+		code: 'RENAMED',
+		catalogYearLevel: null,
+		catalogSemester: 1
+	});
+	assert.deepEqual(
+		f.sqlite
+			.prepare("SELECT catalog_year_level, catalog_semester FROM subject WHERE code='RENAMED'")
+			.get(),
+		{ catalog_year_level: null, catalog_semester: 1 }
+	);
 	await f.curriculum.activateCurriculum(revision.id);
 	await assert.rejects(f.curriculum.updateCurriculum({ id: old.id, subjects: [] }), {
 		status: 409
@@ -292,6 +315,7 @@ test('teacher assignment migration requires empty subject tables and enforces no
 	const sqlite = new Database(':memory:');
 	t.after(() => sqlite.close());
 	const db = drizzle(sqlite);
+	const teacherMigration = migrationConfigThrough(t, 43);
 	migrate(db, migrationConfigThrough(t, 42));
 	sqlite.pragma('foreign_keys=ON');
 	sqlite.exec(`
@@ -305,12 +329,12 @@ test('teacher assignment migration requires empty subject tables and enforces no
 	`);
 	const readSubject = () => sqlite.prepare('SELECT * FROM curriculum_subject').get();
 	assert.throws(
-		() => migrate(db, { migrationsFolder: 'drizzle' }),
+		() => migrate(db, teacherMigration),
 		(error) => /reset_subject_data_before_migrating/.test(error.cause?.message)
 	);
 	assert.equal(readSubject().id, 'entry');
 	sqlite.exec('DELETE FROM curriculum_subject');
-	migrate(db, { migrationsFolder: 'drizzle' });
+	migrate(db, teacherMigration);
 	const insert = `INSERT INTO curriculum_subject(id,curriculum_id,subject_id,year_level,semester,units,subject_code,subject_name,teacher_id)
 	VALUES('entry','c','a',1,1,3,'BASIC','Basic',?)`;
 	assert.throws(() => sqlite.prepare(insert).run(null), /NOT NULL constraint failed/);
@@ -325,7 +349,7 @@ test('teacher assignment migration requires empty subject tables and enforces no
 		sqlite.pragma('table_info(curriculum_subject)').some((column) => column.name === 'teacher_id'),
 		false
 	);
-	migrate(db, { migrationsFolder: 'drizzle' });
+	migrate(db, teacherMigration);
 	assert.equal(
 		sqlite.pragma('table_info(curriculum_subject)').find((column) => column.name === 'teacher_id')
 			.notnull,

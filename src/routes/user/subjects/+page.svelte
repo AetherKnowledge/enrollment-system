@@ -88,6 +88,8 @@
 		>
 			<th class="py-4 pl-5">Subject</th>
 			<th>Code</th>
+			<th>Year level</th>
+			<th>Semester</th>
 			<th>Description</th>
 			<th class={data.canManage ? '' : 'pr-5'}>Status</th>
 			{#if data.canManage}
@@ -111,6 +113,8 @@
 
 			<!-- Code -->
 			<td class="font-mono text-xs font-semibold text-base-content/70">{subject.code}</td>
+			<td>{subject.catalogYearLevel ?? '—'}</td>
+			<td>{subject.catalogSemester ?? '—'}</td>
 
 			<!-- Description -->
 			<td class="max-w-sm text-sm text-base-content/60">
@@ -160,7 +164,7 @@
 		</tr>
 	{:else}
 		<tr>
-			<td colspan={data.canManage ? 5 : 4} class="py-12 text-center">
+			<td colspan={data.canManage ? 7 : 6} class="py-12 text-center">
 				<p class="font-semibold">No subjects found</p>
 				<p class="mt-1 text-sm text-base-content/50">
 					{data.search || Object.keys(data.filters).length > 0

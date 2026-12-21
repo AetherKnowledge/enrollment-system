@@ -10,7 +10,9 @@ import { db } from '../server/db';
 
 const fieldValidation = {
 	name: z.string().trim().min(2, 'Name must be at least 2 characters'),
-	code: z.string().trim().min(1, 'Code is required')
+	code: z.string().trim().min(1, 'Code is required'),
+	catalogYearLevel: z.number().int().positive().nullish(),
+	catalogSemester: z.number().int().positive().nullish()
 };
 
 const subjectInsertSchema = createInsertSchema(subject, fieldValidation)

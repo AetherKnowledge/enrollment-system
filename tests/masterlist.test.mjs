@@ -177,8 +177,11 @@ test('masterlist loads all matching students in bounded batches and protects eve
 		const lines = csv.trimEnd().split('\r\n');
 		assert.equal(lines.length, 64); // title, blank row, column headings, all 61 students
 		assert.match(lines[0], /BSIS 1C ENROLLEES - SEMESTER 2 SY 2026-2027/);
-		assert.equal(lines[2], '"No.","Student ID","Surname","Given Name","Middle Name"');
-		assert.equal(lines.at(-1), '"61","R-60","60","Roster",""');
+		assert.equal(
+			lines[2],
+			'"No.","Student ID","Program","Year Level","Section","Surname","Given Name","Middle Name"'
+		);
+		assert.equal(lines.at(-1), '"61","R-60","BSIS","1","C","60","Roster",""');
 		assert.ok(!csv.includes('MA-001'));
 		assert.ok(!csv.includes('MA-002'));
 	}
@@ -218,8 +221,12 @@ test('CSV uses saved name parts, surname order, safe cells, and the same validat
 	const csv = await f.csv('schoolYearStart=2026&semester=2').text();
 	const lines = csv.trimEnd().split('\r\n');
 	assert.equal(lines.length, 5);
-	assert.equal(lines[3], '"1","MA-002","Alba","\'=1+1","Muñoz"');
-	assert.equal(lines[4], '"2","MA-001","Santos","Ána, ""Luz""",""');
+	assert.equal(
+		lines[2],
+		'"No.","Student ID","Program","Year Level","Section","Surname","Given Name","Middle Name"'
+	);
+	assert.equal(lines[3], '"1","MA-002","BSIS","2","B","Alba","\'=1+1","Muñoz"');
+	assert.equal(lines[4], '"2","MA-001","BSIS","1","A","Santos","Ána, ""Luz""",""');
 	assert.ok(!csv.includes('alice@example.com'));
 	assert.ok(!csv.includes('dropped'));
 	for (const query of [

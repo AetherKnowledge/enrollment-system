@@ -63,7 +63,7 @@ test('curriculum pages save complete drafts, retain row IDs, and keep registrars
 		</script>
 		{#key mode}
 			{#if mode==='new'}<Editor {programs} {subjects} {teachers} />
-			{:else if mode.startsWith('catalog-subject')}<Subjects data={{records:subjects.map(record=>({...record,description:'Existing description'})),total:1,search:'',status:'all',filters:{},canManage:!mode.endsWith('registrar')}} />
+			{:else if mode.startsWith('catalog-subject')}<Subjects data={{records:subjects.map(record=>({...record,description:'Existing description',catalogYearLevel:3,catalogSemester:2})),total:1,search:'',status:'all',filters:{},canManage:!mode.endsWith('registrar')}} />
 			{:else if mode.startsWith('catalog-program')}<Programs data={{records:programs.map(record=>({...record,description:'Existing description',activeCurriculumId:mode.startsWith('catalog-program-linked')&&record.id==='p'?'c':null,activeCurriculum:mode.startsWith('catalog-program-linked')&&record.id==='p'?curriculum:null})),curricula:programCurricula,total:1,search:'',status:'all',filters:{},canManage:!mode.endsWith('registrar')}} />
 			{:else if mode==='edit'}<Editor {programs} {subjects} {teachers} {curriculum} {entries} />
 			{:else if mode==='multi-edit'||mode==='prerequisite-edit'}<Editor {programs} {subjects} {teachers} {curriculum} entries={multiEntries.map((entry)=>({...entry,prerequisiteIds:mode==='prerequisite-edit'&&entry.subjectId==='s2'?['s1']:[]}))} />
@@ -319,6 +319,13 @@ test('curriculum pages save complete drafts, retain row IDs, and keep registrars
 			const label = kind === 'program' ? 'Program' : 'Subject';
 			const originalName = kind === 'program' ? 'Information Systems' : 'Introduction';
 			await page.evaluate((mode) => window.show(mode), `catalog-${kind}`);
+			if (kind === 'subject') {
+				await expect(page.getByRole('columnheader', { name: 'Year level' })).toBeVisible();
+				await expect(page.getByRole('columnheader', { name: 'Semester' })).toBeVisible();
+				const cells = page.getByRole('row').filter({ hasText: 'Introduction' }).getByRole('cell');
+				await expect(cells.nth(2)).toHaveText('3');
+				await expect(cells.nth(3)).toHaveText('2');
+			}
 			await page.getByRole('button', { name: `New ${label}`, exact: true }).click();
 			const dialog = page.getByRole('dialog');
 			await dialog.getByLabel('Name', { exact: true }).fill(`Catalog ${label}`);

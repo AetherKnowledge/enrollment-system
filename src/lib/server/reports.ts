@@ -298,6 +298,12 @@ export function getReports(
 			}
 		}
 	}
+	const overview = {
+		students: new Set(records.map((record) => record.studentId)).size,
+		enrolled: records.filter((record) => record.status === 'enrolled').length,
+		completed: records.filter((record) => record.status === 'completed').length,
+		dropped: records.filter((record) => record.status === 'dropped').length
+	};
 	return {
 		kind,
 		title: definition.label,
@@ -306,12 +312,17 @@ export function getReports(
 		rows,
 		generatedAt: now,
 		filters: { schoolYearStart, semester, programCode, yearLevel, section },
-		overview: {
-			students: new Set(records.map((record) => record.studentId)).size,
-			enrolled: records.filter((record) => record.status === 'enrolled').length,
-			completed: records.filter((record) => record.status === 'completed').length,
-			dropped: records.filter((record) => record.status === 'dropped').length
-		},
+		overview,
+		summaryTotals:
+			kind === 'summary'
+				? [
+						overview.enrolled,
+						overview.completed,
+						overview.dropped,
+						records.length,
+						overview.students
+					]
+				: null,
 		options: {
 			programs,
 			sections,
@@ -328,6 +339,10 @@ export function getReports(
 	};
 }
 
-export function createReportCsv(report: Pick<ReturnType<typeof getReports>, 'columns' | 'rows'>) {
-	return createCsv([report.columns, ...report.rows.map((row) => row.cells)]);
+export function createReportCsv(
+	report: Pick<ReturnType<typeof getReports>, 'columns' | 'rows' | 'summaryTotals'>
+) {
+	const rows = [report.columns, ...report.rows.map((row) => row.cells)];
+	if (report.summaryTotals) rows.push(['Total', '', '', ...report.summaryTotals]);
+	return createCsv(rows);
 }

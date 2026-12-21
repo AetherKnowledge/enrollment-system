@@ -8,7 +8,12 @@ import {
 	studentData
 } from '#lib/schema.js';
 import type { db, Transaction } from './db/index';
-import { enrollStudentSchema, getEnrollmentContext, getEnrollmentSubjects } from './enrollment';
+import {
+	enrollStudentSchema,
+	getEnrollmentContext,
+	getEnrollmentSubjects,
+	requireSectionCapacity
+} from './enrollment';
 import { getStudentEnrollment } from './student-enrollment';
 import { createEnrollmentChangeEmail } from './email/templates';
 import { recordNotification } from './notifications';
@@ -176,6 +181,7 @@ export function correctStudentEnrollment(
 						'The corrected term must stay between the student’s earlier and later enrollments.'
 					);
 			}
+			requireSectionCapacity(tx, data, record.enrollment.id);
 			const before = snapshot(tx, record.enrollment.id);
 			const subjects = getEnrollmentSubjects(
 				tx,

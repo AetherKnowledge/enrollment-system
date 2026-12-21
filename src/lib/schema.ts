@@ -104,6 +104,8 @@ export const subject = sqliteTable('subject', {
 	code: text('code').notNull().unique(),
 	name: text('name').notNull(),
 	description: text('description'),
+	catalogYearLevel: integer('catalog_year_level'),
+	catalogSemester: integer('catalog_semester'),
 	isActive: integer('is_active', { mode: 'boolean' }).default(true).notNull()
 });
 
@@ -668,7 +670,9 @@ export const subjectSchema = createSelectSchema(subject);
 export type Subject = z.infer<typeof subjectSchema>;
 
 export const filterSubjectSchema = createUpdateSchema(subject).omit({
-	id: true
+	id: true,
+	catalogYearLevel: true,
+	catalogSemester: true
 });
 export type FilterSubject = z.infer<typeof filterSubjectSchema>;
 

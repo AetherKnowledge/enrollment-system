@@ -316,6 +316,13 @@
       "when": 1797831672883,
       "tag": "0044_student_enrollment_request",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "6",
+      "when": 1797834040613,
+      "tag": "0045_subject_catalog_display_term",
+      "breakpoints": true
     }
   ]
 }

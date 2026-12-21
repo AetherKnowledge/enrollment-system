@@ -19,7 +19,7 @@ import {
 } from '#lib/schema.js';
 import type { db, Transaction } from '#lib/server/db/index.js';
 import { error } from '@sveltejs/kit';
-import { and, desc, eq, inArray, ne, notInArray } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { documentEnrollmentBlock } from '#lib/server/documents.js';
 import { getClearancePolicy } from '#lib/server/clearance-settings.js';
@@ -88,6 +88,63 @@ export const enrollStudentSchema = z.object({
 });
 
 export type EnrollStudentInput = z.infer<typeof enrollStudentSchema>;
+const SECTION_CAPACITY = 50;
+export const sectionAssignmentSchema = enrollStudentSchema.pick({
+	programCode: true,
+	schoolYearStart: true,
+	semester: true,
+	yearLevel: true,
+	section: true
+});
+type SectionAssignment = z.infer<typeof sectionAssignmentSchema>;
+
+export function getSectionCapacity(
+	tx: typeof db | Transaction,
+	assignment: SectionAssignment,
+	existingEnrollmentId?: string
+) {
+	const occupancy = tx
+		.select({
+			total: count(),
+			alreadyAssigned: count(
+				sql`case when ${enrollment.id} = ${existingEnrollmentId ?? null} then 1 end`
+			)
+		})
+		.from(enrollment)
+		.innerJoin(curriculum, eq(curriculum.id, enrollment.curriculumId))
+		.where(
+			and(
+				eq(curriculum.programCode, assignment.programCode),
+				eq(enrollment.schoolYearStart, assignment.schoolYearStart),
+				eq(enrollment.semester, assignment.semester),
+				eq(enrollment.yearLevel, assignment.yearLevel),
+				sql`lower(trim(${enrollment.section})) = lower(trim(${assignment.section}))`,
+				inArray(enrollment.status, ['enrolled', 'completed'])
+			)
+		)
+		.get()!;
+	return {
+		occupied: occupancy.total,
+		limit: SECTION_CAPACITY,
+		full: occupancy.total >= SECTION_CAPACITY,
+		alreadyAssigned: occupancy.alreadyAssigned > 0
+	};
+}
+
+export function requireSectionCapacity(
+	tx: typeof db | Transaction,
+	assignment: SectionAssignment,
+	existingEnrollmentId?: string
+) {
+	const capacity = getSectionCapacity(tx, assignment, existingEnrollmentId);
+	// Corrections within the same section do not add a seat, including legacy over-capacity sections.
+	if (capacity.full && !capacity.alreadyAssigned)
+		error(
+			409,
+			`Section ${assignment.section} is full. The limit is ${capacity.limit} students. Choose another section.`
+		);
+}
+
 type EnrollmentSubjectValues = Omit<
 	typeof enrollmentSubject.$inferInsert,
 	'enrollmentId' | 'addedBy'
@@ -272,6 +329,7 @@ export function getEnrollmentPlan(database: typeof db | Transaction, data: Enrol
 		)
 			error(400, 'Select a term after the current enrollment.');
 	}
+	requireSectionCapacity(database, data);
 	return {
 		...context,
 		subjects: getEnrollmentSubjects(database, data, selectedCurriculum, context.student.studentId)

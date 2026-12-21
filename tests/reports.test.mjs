@@ -119,6 +119,7 @@ test('reports distinguish students from attempts and honor historical academic f
 	assert.equal(report.options.yearLevels.includes(9), false);
 	assert.equal(report.options.sections.includes('Z'), false);
 	assert.deepEqual(report.overview, { students: 4, enrolled: 1, completed: 3, dropped: 1 });
+	assert.deepEqual(report.summaryTotals, [1, 3, 1, 5, 4]);
 	assert.deepEqual(report.rows.find((row) => row.cells[0] === 'BSIS').cells, [
 		'BSIS',
 		1,
@@ -129,7 +130,9 @@ test('reports distinguish students from attempts and honor historical academic f
 		4,
 		3
 	]);
-	assert.equal(f.get('programCode=BSA&yearLevel=2&section=B').rows.length, 1);
+	const filtered = f.get('programCode=BSA&yearLevel=2&section=B');
+	assert.equal(filtered.rows.length, 1);
+	assert.deepEqual(filtered.summaryTotals, [0, 1, 0, 1, 1]);
 	assert.equal(f.get('programCode=BSIS&section=B').rows.length, 0);
 	const historical = f.get('report=completion&schoolYearStart=2025&semester=2&section=C');
 	assert.equal(historical.rows[0].enrollmentId, 'old');
@@ -144,6 +147,7 @@ test('reports distinguish students from attempts and honor historical academic f
 		assert.ok(!csv.includes('Voided-only subject'));
 	}
 	assert.equal(f.get('schoolYearStart=2099&semester=9').rows.length, 0);
+	assert.deepEqual(f.get('schoolYearStart=2099&semester=9').summaryTotals, [0, 0, 0, 0, 0]);
 });
 
 test('reports use finalized grade boundaries and the actual reenrollment rule', (t) => {
@@ -199,6 +203,11 @@ test('reports use finalized grade boundaries and the actual reenrollment rule', 
 test('page and full CSV export enforce staff access, validate filters, and neutralize formulas', async (t) => {
 	const f = fixture(t);
 	seed(f.sqlite);
+	f.sqlite.exec("UPDATE enrollment SET section='C' WHERE id='dropped'");
+	const summary = await f.csv('report=summary').text();
+	assert.equal(summary.trimEnd().split('\r\n').at(-1), '"Total","","","1","3","1","5","4"');
+	const filtered = await f.csv('report=summary&programCode=BSIS').text();
+	assert.equal(filtered.trimEnd().split('\r\n').at(-1), '"Total","","","1","2","1","4","3"');
 	for (const role of ['admin', 'registrar']) {
 		assert.equal(f.get('report=grades', role).rows.length, 8);
 		const response = f.csv('report=grades&programCode=BSIS', role);
@@ -233,6 +242,7 @@ test('page and full CSV export enforce staff access, validate filters, and neutr
 		);
 	const csv = f.createReportCsv({
 		columns: ['Value'],
+		summaryTotals: null,
 		rows: [
 			{ id: 'x', cells: ['Alice, "R"\r\nReyes'] },
 			{ id: 'y', cells: [' @SUM(1,2)'] }

@@ -1,10 +1,11 @@
-import { command, getRequestEvent } from '$app/server';
+import { command, getRequestEvent, query } from '$app/server';
 import { ORIGIN } from '$app/env/private';
 import { resolve } from '$app/paths';
 import { Role } from '#lib/Roles.js';
 import { validateUser } from '#lib/server/auth.js';
 import { db } from '#lib/server/db/index.js';
 import { sendEmail } from '#lib/server/email/index.js';
+import { getSectionCapacity, sectionAssignmentSchema } from '#lib/server/enrollment.js';
 import {
 	correctEnrollmentSchema,
 	enrollmentChangeSchema,
@@ -13,6 +14,17 @@ import {
 	reopenStudentEnrollment
 } from '#lib/server/enrollment-corrections.js';
 import { error, isHttpError } from '@sveltejs/kit';
+
+export const getEnrollmentSectionCapacity = query(
+	sectionAssignmentSchema.extend({
+		enrollmentId: enrollmentChangeSchema.shape.enrollmentId.optional()
+	}),
+	({ enrollmentId, ...assignment }) => {
+		const { locals } = getRequestEvent();
+		validateUser(locals, [Role.ADMIN, Role.REGISTRAR]);
+		return getSectionCapacity(db, assignment, enrollmentId);
+	}
+);
 
 async function notify(change: ReturnType<typeof correctStudentEnrollment>) {
 	let notificationSent = false;

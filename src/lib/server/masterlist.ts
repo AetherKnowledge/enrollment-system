@@ -165,13 +165,27 @@ export function createMasterlistCsv({
 					filters.section ? `Section ${filters.section}` : 'All sections'
 				].join(' / ');
 	const title = `${group} ENROLLEES - SEMESTER ${filters.semester} SY ${filters.schoolYearStart}-${filters.schoolYearStart + 1}`;
+	const columns = [
+		'No.',
+		'Student ID',
+		'Program',
+		'Year Level',
+		'Section',
+		'Surname',
+		'Given Name',
+		'Middle Name'
+	];
+	const blankRow = columns.map(() => '');
 	return createCsv([
-		[title, '', '', '', ''],
-		['', '', '', '', ''],
-		['No.', 'Student ID', 'Surname', 'Given Name', 'Middle Name'],
+		[title, ...blankRow.slice(1)],
+		blankRow,
+		columns,
 		...students.map((student, index) => [
 			index + 1,
 			student.studentId,
+			student.programCode,
+			student.yearLevel,
+			student.section,
 			student.lastName,
 			student.firstName,
 			student.middleName

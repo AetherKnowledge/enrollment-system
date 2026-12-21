@@ -106,18 +106,24 @@
 		<tr
 			class="border-b border-base-300 bg-base-200 text-[11px] font-extrabold tracking-wider text-base-content/60 uppercase"
 		>
-			<th class="py-4 pl-5">Student</th>
-			<th>Student number</th>
-			<th>Program</th>
+			<th class="py-4 pl-5">Program</th>
 			<th>Year level</th>
 			<th>Section</th>
+			<th>Student</th>
+			<th>Student number</th>
 			<th>Status</th>
 			<th class="pr-5 text-right">Enrollment</th>
 		</tr>
 	{/snippet}
 	{#each students as student (student.enrollmentId)}
 		<tr class="border-b border-base-200 transition-colors last:border-0 hover:bg-base-200/80">
-			<td class="py-4 pl-5">
+			<td class="min-w-48 py-4 pl-5">
+				<p class="font-semibold">{student.programCode}</p>
+				<p class="mt-1 text-xs text-base-content/50">{student.programName}</p>
+			</td>
+			<td>Year {student.yearLevel}</td>
+			<td>{student.section}</td>
+			<td>
 				<a
 					href={resolve('/user/students/[userId]', { userId: student.userId })}
 					class="font-semibold hover:text-primary hover:underline"
@@ -127,12 +133,6 @@
 				<p class="mt-1 text-xs text-base-content/50">{student.email}</p>
 			</td>
 			<td class="font-mono text-xs">{student.studentId}</td>
-			<td class="min-w-48">
-				<p class="font-semibold">{student.programCode}</p>
-				<p class="mt-1 text-xs text-base-content/50">{student.programName}</p>
-			</td>
-			<td>Year {student.yearLevel}</td>
-			<td>{student.section}</td>
 			<td>
 				<span
 					class={`badge badge-sm ${student.status === 'completed' ? 'badge-success' : 'badge-soft badge-primary'}`}

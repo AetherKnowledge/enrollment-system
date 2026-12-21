@@ -399,6 +399,17 @@
 							</tr>
 						{/each}
 					</tbody>
+					{#if data.summaryTotals}
+						<tfoot class="border-t border-base-300 bg-base-200 font-bold">
+							<tr>
+								<th scope="row" colspan="3" class="px-5 py-4">Total</th>
+								{#each data.summaryTotals as total, index (index)}
+									<td class="px-5 py-4 tabular-nums">{total.toLocaleString()}</td>
+								{/each}
+								<td class="report-controls"></td>
+							</tr>
+						</tfoot>
+					{/if}
 				</table>
 			</div>
 		{:else}

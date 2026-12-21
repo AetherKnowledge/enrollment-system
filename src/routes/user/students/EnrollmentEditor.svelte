@@ -2,7 +2,10 @@
 	import { formatGrade } from '#lib/enrollment-grades.js';
 	import { getMissingPrerequisites } from '#lib/subject-prerequisites.js';
 	import { enrollStudent } from '#lib/actions/user.remote.js';
-	import { correctEnrollment } from '#lib/actions/enrollment.remote.js';
+	import {
+		correctEnrollment,
+		getEnrollmentSectionCapacity
+	} from '#lib/actions/enrollment.remote.js';
 	import { getStudentDocumentReview } from '#lib/actions/documents.remote.js';
 	import { DOCUMENT_LABELS } from '#lib/documents.js';
 	import { getErrorMessage } from '#lib/errors.js';
@@ -50,6 +53,23 @@
 	let outstandingDialog: HTMLDialogElement;
 	let reason = $state('');
 	const correcting = $derived(!!data.editing);
+	const sectionCapacity = $derived(
+		section.trim() &&
+			schoolYearStart &&
+			schoolYearStart > 0 &&
+			Number.isSafeInteger(schoolYearStart)
+			? getEnrollmentSectionCapacity({
+					programCode: data.program.code,
+					schoolYearStart,
+					semester,
+					yearLevel,
+					section: section.trim(),
+					enrollmentId: data.editing?.enrollmentId
+				})
+			: null
+	);
+	const capacity = $derived(sectionCapacity?.current);
+	const sectionFull = $derived(!!capacity?.full && !capacity.alreadyAssigned);
 	const documents = $derived(getStudentDocumentReview(data.student.userId));
 	const finalTerm = $derived(
 		!correcting &&
@@ -198,6 +218,10 @@
 			return;
 		}
 		message = '';
+		if (sectionFull) {
+			message = 'This section is full. Choose another section.';
+			return;
+		}
 		if (!section.trim() || !Number.isSafeInteger(schoolYearStart) || (schoolYearStart ?? 0) < 1) {
 			message = 'Enter a section and a valid school year start.';
 			return;
@@ -299,6 +323,7 @@
 						'Enrollment was saved and a dashboard notification created, but the email could not be sent.'
 				});
 		} catch (cause) {
+			if (!saved) void sectionCapacity?.refresh().catch(() => {});
 			message = saved
 				? 'Enrollment saved. Open the student record below to continue.'
 				: getErrorMessage(
@@ -405,16 +430,49 @@
 							bind:value={schoolYearStart}
 						/>
 					</label>
-					<label class="space-y-2">
-						<span class="text-sm font-semibold">Section</span>
+					<div class="space-y-2">
+						<label for="enrollment-section" class="block text-sm font-semibold">Section</label>
 						<input
-							aria-label="Section"
+							id="enrollment-section"
+							aria-describedby="enrollment-section-capacity"
+							aria-invalid={sectionFull}
 							class="input w-full bg-base-200"
+							class:input-error={sectionFull}
 							placeholder="e.g. A"
 							required
 							bind:value={section}
 						/>
-					</label>
+						<div class="flex flex-wrap items-center gap-x-2">
+							<p
+								id="enrollment-section-capacity"
+								role="status"
+								class="text-xs text-base-content/65"
+								class:text-error={sectionFull}
+							>
+								{#if capacity}
+									{capacity.occupied} of {capacity.limit} seats filled.
+									{#if sectionFull}
+										Section is full. Choose another section.
+									{:else if capacity.full}
+										Section is full. This student already has a seat.
+									{/if}
+								{:else if sectionCapacity?.error}
+									Could not check section capacity.
+								{:else if sectionCapacity}
+									Checking section capacity…
+								{/if}
+							</p>
+							{#if capacity?.full || sectionCapacity?.error}
+								<button
+									type="button"
+									class="link text-xs"
+									onclick={() => sectionCapacity?.refresh().catch(() => {})}
+								>
+									Recheck capacity
+								</button>
+							{/if}
+						</div>
+					</div>
 					<label class="space-y-2">
 						<span class="text-sm font-semibold">Year level</span>
 						<select
@@ -703,7 +761,12 @@
 		<button
 			type="submit"
 			class="btn btn-primary btn-sm"
-			disabled={busy || saved || !rows.length || !!documentBlock || blockedSelection.length > 0}
+			disabled={busy ||
+				saved ||
+				!rows.length ||
+				!!documentBlock ||
+				sectionFull ||
+				blockedSelection.length > 0}
 		>
 			{#if busy}
 				<span class="loading loading-sm loading-spinner" aria-hidden="true"></span>

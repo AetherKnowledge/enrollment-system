@@ -279,6 +279,7 @@ function fixture(t) {
 				},
 				request: { headers: new Headers() }
 			}),
+			query: (validation, handler) => (input) => handler(validation.parse(input)),
 			command: (validation, handler) => async (input) => handler(validation.parse(input))
 		}
 	};
@@ -301,19 +302,24 @@ function fixture(t) {
 		})
 	});
 	deps['#lib/server/clearance-workflow.js'] = workflow;
+	const corrections = load('src/lib/server/enrollment-corrections.ts', {
+		...deps,
+		'./enrollment': deps['#lib/server/enrollment.js'],
+		'./student-enrollment': deps['#lib/server/student-enrollment.js'],
+		'./email/templates': emailTemplates,
+		'./notifications': deps['#lib/server/notifications.js']
+	});
 	deps['#lib/server/enrollment-editor.js'] = load('src/lib/server/enrollment-editor.ts', {
 		...deps,
 		'./student-enrollment': deps['#lib/server/student-enrollment.js'],
-		'./enrollment-corrections': load('src/lib/server/enrollment-corrections.ts', {
-			...deps,
-			'./enrollment': deps['#lib/server/enrollment.js'],
-			'./student-enrollment': deps['#lib/server/student-enrollment.js'],
-			'./email/templates': emailTemplates,
-			'./notifications': deps['#lib/server/notifications.js']
-		})
+		'./enrollment-corrections': corrections
 	});
 	const commands = load('src/lib/actions/user.remote.ts', deps);
 	const gradeCommands = load('src/lib/actions/grades.remote.ts', deps);
+	const { getEnrollmentSectionCapacity } = load('src/lib/actions/enrollment.remote.ts', {
+		...deps,
+		'#lib/server/enrollment-corrections.js': corrections
+	});
 	return {
 		sqlite,
 		db,
@@ -329,6 +335,8 @@ function fixture(t) {
 		}),
 		...commands,
 		...gradeCommands,
+		correctStudentEnrollment: corrections.correctStudentEnrollment,
+		getEnrollmentSectionCapacity,
 		pageLoad: load('src/routes/user/students/[userId]/enroll/+page.server.ts', deps).load,
 		enrollmentPage: (userId) =>
 			load('src/routes/user/students/[userId]/enroll/+page.server.ts', deps).load({
@@ -360,6 +368,87 @@ function fixture(t) {
 		})
 	};
 }
+test('enrolling or moving a student respects the 50-seat section cap', async (t) => {
+	const f = fixture(t);
+	f.sqlite.exec(`
+		INSERT INTO curriculum(id,program_code,name,published_at)
+		VALUES ('old','BSIS','Earlier curriculum',1000);
+		WITH RECURSIVE roster(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM roster WHERE n < 51)
+		INSERT INTO user(id,name,first_name,last_name,email,role)
+		SELECT 'seat-' || n,'Student','Student','','seat-' || n || '@example.com','student' FROM roster;
+		INSERT INTO student(id,user_id,birth_date,sex)
+		SELECT id,id,'2000-01-01','female' FROM user WHERE id LIKE 'seat-%';
+		INSERT INTO enrollment(id,student_id,curriculum_id,section,school_year_start,semester,year_level,status)
+		SELECT id,id,'old',' a ',2026,1,1,
+			CASE id WHEN 'seat-49' THEN 'completed' WHEN 'seat-50' THEN 'dropped'
+				WHEN 'seat-51' THEN 'voided' ELSE 'enrolled' END
+		FROM student WHERE id LIKE 'seat-%';
+	`);
+	const first = await f.createStudent({ ...personal, email: 'first-seat@example.com' });
+	const second = await f.createStudent({ ...personal, email: 'second-seat@example.com' });
+	const firstInput = f.input(first);
+	const secondInput = f.input(second);
+	const assignment = {
+		programCode: firstInput.programCode,
+		schoolYearStart: firstInput.schoolYearStart,
+		semester: firstInput.semester,
+		yearLevel: firstInput.yearLevel,
+		section: firstInput.section
+	};
+	const full = (cause) =>
+		status(409)(cause) && cause.body.message.includes('The limit is 50 students');
+
+	assert.equal(f.getEnrollmentSectionCapacity(assignment).occupied, 49);
+	const fiftieth = await f.enrollStudent(firstInput);
+	assert.deepEqual(f.getEnrollmentSectionCapacity(assignment), {
+		occupied: 50,
+		limit: 50,
+		full: true,
+		alreadyAssigned: false
+	});
+	f.state.role = Role.ADMIN;
+	assert.equal(
+		f.getEnrollmentSectionCapacity({ ...assignment, enrollmentId: fiftieth.enrollmentId })
+			.alreadyAssigned,
+		true
+	);
+	f.state.role = Role.STUDENT;
+	assert.throws(() => f.getEnrollmentSectionCapacity(assignment), status(403));
+	f.state.role = Role.REGISTRAR;
+	await assert.rejects(f.enrollStudent(secondInput), full);
+	assert.equal(f.state.enrollmentEmails.length, 1);
+
+	const alternate = await f.enrollStudent({ ...secondInput, section: 'B' });
+	const correct = (input, enrollmentId, section) =>
+		f.correctStudentEnrollment(
+			f.db,
+			{
+				...input,
+				...f.reference(input.userId, enrollmentId),
+				currentEnrollmentId: enrollmentId,
+				reason: 'Correct section assignment',
+				section
+			},
+			{ id: 'caller', name: 'Registrar', role: Role.REGISTRAR },
+			'https://example.com/portal/user/enrollment'
+		);
+	correct(firstInput, fiftieth.enrollmentId, 'a');
+	assert.throws(() => correct(secondInput, alternate.enrollmentId, 'A'), full);
+	assert.equal(
+		f.sqlite.prepare('SELECT section FROM enrollment WHERE id=?').get(alternate.enrollmentId)
+			.section,
+		'B'
+	);
+
+	f.sqlite.exec("UPDATE enrollment SET status='dropped' WHERE id='seat-1'");
+	correct(secondInput, alternate.enrollmentId, 'A');
+	assert.equal(
+		f.sqlite.prepare('SELECT section FROM enrollment WHERE id=?').get(alternate.enrollmentId)
+			.section,
+		'A'
+	);
+});
+
 test('staff create a student without enrollment or academic columns, then enroll the same account', async (t) => {
 	const f = fixture(t);
 	const created = await f.createStudent({ ...personal, birthDate: '2000-02-29', sex: 'female' });

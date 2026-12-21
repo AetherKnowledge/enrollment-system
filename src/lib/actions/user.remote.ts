@@ -714,60 +714,63 @@ export const enrollStudent = command(enrollStudentSchema, async (data) => {
 	const { locals } = getRequestEvent();
 	validateUser(locals, [Role.ADMIN, Role.REGISTRAR]);
 	try {
-		const { recipient, message, ...result } = db.transaction((tx) => {
-			const plan = getEnrollmentPlan(tx, data);
-			const result = tx
-				.insert(enrollment)
-				.values({
-					studentId: plan.student.studentId,
-					curriculumId: plan.curriculum.id,
-					section: data.section,
+		const { recipient, message, ...result } = db.transaction(
+			(tx) => {
+				const plan = getEnrollmentPlan(tx, data);
+				const result = tx
+					.insert(enrollment)
+					.values({
+						studentId: plan.student.studentId,
+						curriculumId: plan.curriculum.id,
+						section: data.section,
+						schoolYearStart: data.schoolYearStart,
+						semester: data.semester,
+						yearLevel: data.yearLevel,
+						status: 'enrolled',
+						enrolledAt: new Date()
+					})
+					.returning({ id: enrollment.id })
+					.get();
+				if (!result) error(500, 'Failed to create enrollment.');
+				tx.insert(enrollmentSubject)
+					.values(
+						plan.subjects.map((entry) => ({
+							...entry,
+							enrollmentId: result.id,
+							addedBy: locals.user.id
+						}))
+					)
+					.run();
+				tx.update(studentData)
+					.set({ currentEnrollmentId: result.id })
+					.where(eq(studentData.studentId, plan.student.studentId))
+					.run();
+				const message = createEnrollmentConfirmationEmail({
+					name: plan.user.name,
 					schoolYearStart: data.schoolYearStart,
 					semester: data.semester,
+					programCode: data.programCode,
 					yearLevel: data.yearLevel,
-					status: 'enrolled',
-					enrolledAt: new Date()
-				})
-				.returning({ id: enrollment.id })
-				.get();
-			if (!result) error(500, 'Failed to create enrollment.');
-			tx.insert(enrollmentSubject)
-				.values(
-					plan.subjects.map((entry) => ({
-						...entry,
-						enrollmentId: result.id,
-						addedBy: locals.user.id
-					}))
-				)
-				.run();
-			tx.update(studentData)
-				.set({ currentEnrollmentId: result.id })
-				.where(eq(studentData.studentId, plan.student.studentId))
-				.run();
-			const message = createEnrollmentConfirmationEmail({
-				name: plan.user.name,
-				schoolYearStart: data.schoolYearStart,
-				semester: data.semester,
-				programCode: data.programCode,
-				yearLevel: data.yearLevel,
-				section: data.section,
-				url: new URL(resolve('/user/enrollment'), ORIGIN).href
-			});
-			recordNotification(tx, {
-				...message.notification,
-				recipientId: plan.user.id,
-				actorId: locals.user.id,
-				enrollmentId: result.id
-			});
-			return {
-				recipient: plan.user,
-				message,
-				success: true,
-				userId: plan.user.id,
-				studentId: plan.student.studentId,
-				enrollmentId: result.id
-			};
-		});
+					section: data.section,
+					url: new URL(resolve('/user/enrollment'), ORIGIN).href
+				});
+				recordNotification(tx, {
+					...message.notification,
+					recipientId: plan.user.id,
+					actorId: locals.user.id,
+					enrollmentId: result.id
+				});
+				return {
+					recipient: plan.user,
+					message,
+					success: true,
+					userId: plan.user.id,
+					studentId: plan.student.studentId,
+					enrollmentId: result.id
+				};
+			},
+			{ behavior: 'immediate' }
+		);
 		// Email delivery happens only after enrollment, subjects and the current link commit.
 		let notificationSent = false;
 		try {
