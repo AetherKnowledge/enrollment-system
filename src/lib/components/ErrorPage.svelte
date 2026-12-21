@@ -89,7 +89,7 @@
 </svelte:head>
 
 <section
-	class="flex w-full items-center justify-center bg-base-200 px-4 py-12 text-base-content sm:px-6"
+	class="flex w-full items-center justify-center px-4 py-12 text-base-content sm:px-6"
 	class:min-h-dvh={!embedded}
 	class:min-h-[60vh]={embedded}
 	aria-labelledby="page-error-title"
