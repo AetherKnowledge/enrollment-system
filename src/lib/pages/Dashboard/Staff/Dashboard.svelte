@@ -520,7 +520,7 @@
 									<th class="pl-5 sm:pl-6">Student / program</th>
 									<th>Academic term</th>
 									<th>Status</th>
-									<th class="pr-5 text-right sm:pr-6">Enrolled</th>
+									<th class="pr-5 text-right sm:pr-6">Recorded</th>
 								</tr>
 							</thead>
 							<tbody>

@@ -2,7 +2,7 @@ import { Role } from '#lib/Roles.js';
 import { createCsv } from './csv';
 import {
 	dropReasonLabels,
-	formatGrade,
+	formatSubjectGrade,
 	getEnrollmentLockReason,
 	getGradeConcerns,
 	getGradeStatus
@@ -128,7 +128,8 @@ export function getReports(
 					code: enrollmentSubject.subjectCode,
 					name: enrollmentSubject.subjectName,
 					units: enrollmentSubject.units,
-					grade: enrollmentSubject.grade
+					grade: enrollmentSubject.grade,
+					result: enrollmentSubject.result
 				})
 				.from(enrollmentSubject)
 				.where(inArray(enrollmentSubject.enrollmentId, selectedIds))
@@ -265,8 +266,8 @@ export function getReports(
 							subject.code,
 							subject.name,
 							subject.units,
-							formatGrade(subject.grade, record.finalizedGrades ? 'INC' : 'Not entered'),
-							getGradeStatus(subject.grade, record.finalizedGrades),
+							formatSubjectGrade(subject, record.finalizedGrades ? 'INC' : 'Not entered'),
+							getGradeStatus(subject.grade, record.finalizedGrades, subject.result),
 							record.finalizedGrades ? 'Finalized' : 'Draft'
 						]
 					});

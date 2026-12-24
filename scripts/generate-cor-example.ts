@@ -3,7 +3,7 @@ import { createCORPdf } from '../src/lib/server/cor-pdf.ts';
 import type { CertificateOfRegistration } from '../src/lib/server/cor.ts';
 
 // Fictional data only. Use the same renderer as authenticated COR downloads.
-const enrollmentId = 'example-enrollment';
+const enrollmentId = '00000000-0000-4000-8000-000000000001';
 const example: CertificateOfRegistration = {
 	serialNumber: `COR-${enrollmentId}`,
 	student: {
@@ -33,6 +33,8 @@ const example: CertificateOfRegistration = {
 
 const directory = new URL('../docs/examples/', import.meta.url);
 mkdirSync(directory, { recursive: true });
-const filename = new URL('certificate-of-registration-compact.pdf', directory);
-writeFileSync(filename, await createCORPdf(example, new Date('2026-10-17T00:00:00Z')));
-console.log('Created docs/examples/certificate-of-registration-compact.pdf');
+const pdf = await createCORPdf(example, new Date('2026-12-24T00:00:00Z'));
+for (const filename of ['certificate-of-registration-compact.pdf', 'certificate-of-registration.pdf']) {
+	writeFileSync(new URL(filename, directory), pdf);
+	console.log(`Created docs/examples/${filename}`);
+}

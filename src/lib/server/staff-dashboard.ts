@@ -157,7 +157,7 @@ export function getStaffDashboard(role: Role.ADMIN | Role.REGISTRAR, now = new D
 		.select({
 			passed: tally(sql`${enrollmentSubject.grade} between 1 and 3`),
 			failed: tally(gt(enrollmentSubject.grade, 3)),
-			incomplete: tally(isNull(enrollmentSubject.grade))
+			incomplete: tally(and(isNull(enrollmentSubject.grade), isNull(enrollmentSubject.result))!)
 		})
 		.from(enrollmentSubject)
 		.innerJoin(students, eq(students.enrollmentId, enrollmentSubject.enrollmentId))

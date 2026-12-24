@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { formatGrade } from '#lib/enrollment-grades.js';
+	import { formatSubjectGrade } from '#lib/enrollment-grades.js';
 	import { reopenEnrollment, voidEnrollment } from '#lib/actions/enrollment.remote.js';
 	import { showError, showSuccess, showYesNo } from '#lib/components/Popup/Popup.svelte.js';
 	import { getErrorMessage } from '#lib/errors.js';
@@ -136,44 +136,46 @@
 					<p class="mt-3 text-sm break-words whitespace-pre-wrap">{entry.reason}</p>
 					<div class="mt-4 grid gap-4 lg:grid-cols-2">
 						{#each [{ label: 'Before', snapshot: entry.before }, { label: 'After', snapshot: entry.after }] as version (version.label)}
-							<div class="min-w-0 rounded-lg border border-base-300 bg-base-100 p-3">
-								<h4 class="text-xs font-bold uppercase">{version.label}</h4>
-								<p class="mt-2 text-sm">
-									{version.snapshot.curriculum.programCode} &middot; {version.snapshot.enrollment
-										.schoolYearStart}–{version.snapshot.enrollment.schoolYearStart + 1} &middot; Semester
-									{version.snapshot.enrollment.semester} &middot; Year {version.snapshot.enrollment
-										.yearLevel} &middot; Section {version.snapshot.enrollment.section}
-								</p>
-								<p class="mt-1 text-xs text-base-content/60 capitalize">
-									{version.snapshot.enrollment.status} &middot; Grades {version.snapshot.enrollment
-										.finalizedGrades
-										? 'finalized'
-										: 'draft'} &middot; Clearance {version.snapshot.enrollment.submittedClearance
-										? 'verified'
-										: 'unverified'}
-								</p>
-								<div class="mt-3 overflow-x-auto">
-									<table class="table table-xs">
-										<caption class="sr-only">{version.label} subjects and grades</caption>
-										<thead>
-											<tr>
-												<th>Subject</th>
-												<th>Units</th>
-												<th>Grade</th>
-											</tr>
-										</thead>
-										<tbody>
-											{#each version.snapshot.subjects as subject (subject.id)}
+							{#if version.snapshot}
+								<div class="min-w-0 rounded-lg border border-base-300 bg-base-100 p-3">
+									<h4 class="text-xs font-bold uppercase">{version.label}</h4>
+									<p class="mt-2 text-sm">
+										{version.snapshot.curriculum.programCode} &middot; {version.snapshot.enrollment
+											.schoolYearStart}–{version.snapshot.enrollment.schoolYearStart + 1} &middot; Semester
+										{version.snapshot.enrollment.semester} &middot; Year {version.snapshot
+											.enrollment.yearLevel} &middot; Section {version.snapshot.enrollment.section}
+									</p>
+									<p class="mt-1 text-xs text-base-content/60 capitalize">
+										{version.snapshot.enrollment.status} &middot; Grades {version.snapshot
+											.enrollment.finalizedGrades
+											? 'finalized'
+											: 'draft'} &middot; Clearance {version.snapshot.enrollment.submittedClearance
+											? 'verified'
+											: 'unverified'}
+									</p>
+									<div class="mt-3 overflow-x-auto">
+										<table class="table table-xs">
+											<caption class="sr-only">{version.label} subjects and grades</caption>
+											<thead>
 												<tr>
-													<td>{subject.subjectCode} — {subject.subjectName}</td>
-													<td>{subject.units}</td>
-													<td>{formatGrade(subject.grade, 'No grade')}</td>
+													<th>Subject</th>
+													<th>Units</th>
+													<th>Grade</th>
 												</tr>
-											{/each}
-										</tbody>
-									</table>
+											</thead>
+											<tbody>
+												{#each version.snapshot.subjects as subject (subject.id)}
+													<tr>
+														<td>{subject.subjectCode} — {subject.subjectName}</td>
+														<td>{subject.units}</td>
+														<td>{formatSubjectGrade(subject, 'No grade')}</td>
+													</tr>
+												{/each}
+											</tbody>
+										</table>
+									</div>
 								</div>
-							</div>
+							{/if}
 						{/each}
 					</div>
 				</details>

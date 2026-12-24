@@ -1,4 +1,4 @@
-import { createStudentSchema } from './students';
+import { createStudentSchema, studentIdSchema } from './students';
 import type { z } from 'zod';
 
 export const STUDENT_CSV_MAX_BYTES = 256 * 1024;
@@ -11,20 +11,25 @@ export const STUDENT_CSV_COLUMNS = [
 	['birth_date', 'birthDate'],
 	['sex', 'sex'],
 	['contact_number', 'contactNumber'],
-	['address', 'address']
+	['address', 'address'],
+	['student_number', 'studentNumber']
 ] as const;
 export const STUDENT_CSV_TEMPLATE =
 	'\uFEFF' +
 	STUDENT_CSV_COLUMNS.map(([header]) => header).join(',') +
-	'\r\nAna,Maria,Santos,ana.santos@example.com,2000-01-01,female,0917 123 4567,"Malolos, Bulacan"\r\n';
-export type StudentCsvRow = { row: number; student: z.infer<typeof createStudentSchema> };
+	'\r\nAna,Maria,Santos,ana.santos@example.com,2000-01-01,female,0917 123 4567,"Malolos, Bulacan",\r\n';
+export type StudentCsvRow = {
+	row: number;
+	student: z.infer<typeof createStudentSchema>;
+	studentNumber?: string;
+};
 export type StudentCsvField = (typeof STUDENT_CSV_COLUMNS)[number][1];
 export type StudentCsvIssue = { row: number; message: string; field?: StudentCsvField };
 export type StudentCsvDraft = { row: number; values: Record<StudentCsvField, string> };
 export type StudentCsvRepair = StudentCsvDraft & { issues: StudentCsvIssue[] };
 
 // RFC-style comma-separated records, including quoted commas, newlines and escaped quotes.
-function records(text: string): string[][] {
+export function parseCsvRecords(text: string, maxRows: number, rowLabel = 'data'): string[][] {
 	const rows: string[][] = [];
 	let row: string[] = [],
 		cell = '',
@@ -41,8 +46,8 @@ function records(text: string): string[][] {
 		rows.push(row);
 		if (row.some((value) => value.trim())) nonemptyRecords++;
 		row = [];
-		if (nonemptyRecords > STUDENT_CSV_MAX_ROWS + 1)
-			throw new Error(`Use at most ${STUDENT_CSV_MAX_ROWS} student rows per CSV.`);
+		if (nonemptyRecords > maxRows + 1)
+			throw new Error(`Use at most ${maxRows} ${rowLabel} rows per CSV.`);
 	};
 	for (let i = 0; i < text.length; i++) {
 		const char = text[i];
@@ -86,7 +91,7 @@ export function validateStudentCsv(text: string): {
 		return { rows, drafts, issues: [{ row: 1, message: 'CSV must be 256 KB or smaller.' }] };
 	let parsed: string[][];
 	try {
-		parsed = records(text.replace(/^\uFEFF/, ''));
+		parsed = parseCsvRecords(text.replace(/^\uFEFF/, ''), STUDENT_CSV_MAX_ROWS, 'student');
 	} catch (cause) {
 		return { rows, drafts, issues: [{ row: 1, message: (cause as Error).message }] };
 	}
@@ -104,7 +109,7 @@ export function validateStudentCsv(text: string): {
 		index: headers.indexOf(normalized(header))
 	}));
 	for (const column of columns)
-		if (column.index < 0 && column.field !== 'middleName')
+		if (column.index < 0 && column.field !== 'middleName' && column.field !== 'studentNumber')
 			issues.push({ row: 1, message: `Missing required column: ${column.header}.` });
 	for (const [index, header] of headers.entries()) {
 		if (headers.indexOf(header) !== index)
@@ -117,6 +122,7 @@ export function validateStudentCsv(text: string): {
 	}
 	if (issues.length) return { rows, issues, drafts };
 	const emails = new Map<string, number>();
+	const studentNumbers = new Map<string, number>();
 	for (let index = 1; index < parsed.length; index++) {
 		const values = parsed[index],
 			row = index + 1;
@@ -138,6 +144,22 @@ export function validateStudentCsv(text: string): {
 				issues.push({ row, field: issue.path[0] as StudentCsvField, message: issue.message });
 			continue;
 		}
+		if (data.studentNumber) {
+			const parsedNumber = studentIdSchema.safeParse(data.studentNumber);
+			const previousNumber = studentNumbers.get(data.studentNumber);
+			if (!parsedNumber.success || previousNumber !== undefined) {
+				issues.push({
+					row,
+					field: 'studentNumber',
+					message:
+						previousNumber === undefined
+							? 'Use a student number of at most 100 characters.'
+							: `Duplicate student number; also used in row ${previousNumber}.`
+				});
+				continue;
+			}
+			studentNumbers.set(parsedNumber.data, row);
+		}
 		const previous = emails.get(result.data.email);
 		if (previous)
 			issues.push({
@@ -147,7 +169,11 @@ export function validateStudentCsv(text: string): {
 			});
 		else {
 			emails.set(result.data.email, row);
-			rows.push({ row, student: result.data });
+			rows.push({
+				row,
+				student: result.data,
+				...(data.studentNumber ? { studentNumber: data.studentNumber } : {})
+			});
 		}
 	}
 	if (!rows.length && !issues.length)

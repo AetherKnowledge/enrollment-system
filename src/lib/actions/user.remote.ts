@@ -4,11 +4,26 @@ import {
 	type StudentCsvIssue,
 	type StudentCsvRow
 } from '#lib/student-csv.js';
+import {
+	HISTORICAL_CSV_MAX_ROWS,
+	historicalEnrollmentSchema,
+	historicalImportMatchSchema,
+	transferCreditSchema
+} from '#lib/historical-enrollment.js';
+import {
+	findHistoricalStudent,
+	importHistoricalCsv,
+	previewHistoricalCsv,
+	recordHistoricalEnrollment,
+	recordTransferCredit,
+	searchHistoricalStudentsByNumber
+} from '#lib/server/historical-enrollment.js';
 import { Role, roleLabels, type ManagedStaffRole } from '#lib/Roles.js';
 import { formatPersonName, personNameSchema } from '#lib/person-name.js';
 import {
 	canDeleteStudentAccount,
 	createStudentSchema,
+	studentIdSchema,
 	updateStudentSchema
 } from '#lib/students.js';
 import {
@@ -19,6 +34,7 @@ import {
 	studentData,
 	studentSequence,
 	session,
+	transferCredit,
 	user,
 	verification
 } from '#lib/schema.js';
@@ -62,10 +78,17 @@ export const deleteStudent = command(z.object({ userId: z.string().min(1) }), ({
 						.where(eq(enrollment.studentId, target.studentId))
 						.get()
 				);
-				if (!canDeleteStudentAccount({ ...target, hasEnrollment }))
+				const hasTransferCredit = !!tx
+					.select({ id: transferCredit.id })
+					.from(transferCredit)
+					.where(eq(transferCredit.studentUserId, userId))
+					.get();
+				if (
+					!canDeleteStudentAccount({ ...target, hasEnrollment: hasEnrollment || hasTransferCredit })
+				)
 					error(
 						409,
-						'Only students with incomplete account setup and no enrollment history can be deleted.'
+						'Only students with incomplete account setup and no academic records can be deleted.'
 					);
 
 				// Keep eligibility checks and deletion atomic against enrollment or setup completion.
@@ -365,47 +388,88 @@ export const createTeacher = command(createUserSchema, (data) =>
 	createStaffAccount(data, Role.TEACHER)
 );
 
-async function createStudentAccount(data: z.infer<typeof createStudentSchema>, headers: Headers) {
+function reserveStudentNumber(tx: Transaction, studentId: string) {
+	const generatedId = /^MA-(\d{4})(0[1-9]|1[0-2])-(\d{6})$/.exec(studentId);
+	if (!generatedId) return;
+	const lastNumber = Number(generatedId[3]);
+	tx.insert(studentSequence)
+		.values({ year: Number(generatedId[1]), month: Number(generatedId[2]), lastNumber })
+		.onConflictDoUpdate({
+			target: [studentSequence.year, studentSequence.month],
+			set: { lastNumber: sql`max(${studentSequence.lastNumber}, ${lastNumber})` }
+		})
+		.run();
+}
+
+function nextStudentNumber(tx: Transaction) {
+	const parts = new Intl.DateTimeFormat('en-US', {
+		timeZone: 'Asia/Manila',
+		year: 'numeric',
+		month: '2-digit'
+	}).formatToParts(new Date());
+	const year = Number(parts.find((part) => part.type === 'year')!.value);
+	const month = Number(parts.find((part) => part.type === 'month')!.value);
+	const sequence = tx
+		.insert(studentSequence)
+		.values({ year, month, lastNumber: 1 })
+		.onConflictDoUpdate({
+			target: [studentSequence.year, studentSequence.month],
+			set: { lastNumber: sql`${studentSequence.lastNumber} + 1` },
+			setWhere: sql`${studentSequence.lastNumber} < 999999`
+		})
+		.returning({ lastNumber: studentSequence.lastNumber })
+		.get();
+	if (!sequence) error(409, 'Monthly student number limit reached.');
+	return `MA-${year}${String(month).padStart(2, '0')}-${String(sequence.lastNumber).padStart(6, '0')}`;
+}
+
+function insertStudentProfile(
+	tx: Transaction,
+	data: z.infer<typeof createStudentSchema>,
+	id: string,
+	userId: string
+) {
+	tx.insert(studentData)
+		.values({
+			studentId: id,
+			userId,
+			address: data.address,
+			contactNumber: data.contactNumber,
+			birthDate: data.birthDate,
+			sex: data.sex
+		})
+		.run();
+}
+
+async function createStudentAccount(
+	data: z.infer<typeof createStudentSchema>,
+	headers: Headers,
+	legacy?: { studentNumber: string; record?: (tx: Transaction, userId: string) => void }
+) {
 	const createdUser = await createUser(data, Role.STUDENT, headers);
 	let studentId: string;
 	try {
-		studentId = db.transaction((tx) => {
-			const parts = new Intl.DateTimeFormat('en-US', {
-				timeZone: 'Asia/Manila',
-				year: 'numeric',
-				month: '2-digit'
-			}).formatToParts(new Date());
-			const year = Number(parts.find((part) => part.type === 'year')!.value);
-			const month = Number(parts.find((part) => part.type === 'month')!.value);
-			const sequence = tx
-				.insert(studentSequence)
-				.values({ year, month, lastNumber: 1 })
-				.onConflictDoUpdate({
-					target: [studentSequence.year, studentSequence.month],
-					set: { lastNumber: sql`${studentSequence.lastNumber} + 1` },
-					setWhere: sql`${studentSequence.lastNumber} < 999999`
-				})
-				.returning({ lastNumber: studentSequence.lastNumber })
-				.get();
-			if (!sequence) error(409, 'Monthly student number limit reached.');
-			const id =
-				'MA-' +
-				year +
-				String(month).padStart(2, '0') +
-				'-' +
-				String(sequence.lastNumber).padStart(6, '0');
-			tx.insert(studentData)
-				.values({
-					studentId: id,
-					userId: createdUser.id,
-					address: data.address,
-					contactNumber: data.contactNumber,
-					birthDate: data.birthDate,
-					sex: data.sex
-				})
-				.run();
-			return id;
-		});
+		studentId = db.transaction(
+			(tx) => {
+				const id = legacy?.studentNumber ?? nextStudentNumber(tx);
+				if (
+					legacy &&
+					tx
+						.select({ id: studentData.studentId })
+						.from(studentData)
+						.where(eq(studentData.studentId, id))
+						.get()
+				)
+					error(409, 'A student already has this student number.');
+				insertStudentProfile(tx, data, id, createdUser.id);
+				if (legacy) {
+					reserveStudentNumber(tx, id);
+					legacy.record?.(tx, createdUser.id);
+				}
+				return id;
+			},
+			{ behavior: 'immediate' }
+		);
 	} catch (cause) {
 		try {
 			db.delete(user).where(eq(user.id, createdUser.id)).run();
@@ -439,7 +503,83 @@ export const createStudent = command(createStudentSchema, async (data) => {
 	return createStudentAccount(data, request.headers);
 });
 
+export const searchHistoricalStudents = command(studentIdSchema, (studentNumber) => {
+	const { locals } = getRequestEvent();
+	validateUser(locals, [Role.ADMIN, Role.REGISTRAR]);
+	return searchHistoricalStudentsByNumber(db, studentNumber);
+});
+
+const historicalAccount = z.discriminatedUnion('mode', [
+	z.object({ mode: z.literal('existing'), userId: z.string().min(1) }),
+	z.object({ mode: z.literal('create'), student: createStudentSchema })
+]);
+
+export const saveHistoricalEnrollment = command(
+	z.object({ record: historicalEnrollmentSchema, account: historicalAccount }),
+	async ({ record, account }) => {
+		const { locals, request } = getRequestEvent();
+		validateUser(locals, [Role.ADMIN, Role.REGISTRAR]);
+		const actor = locals.user;
+		if (account.mode === 'existing') {
+			return db.transaction((tx) => recordHistoricalEnrollment(tx, record, actor, account.userId), {
+				behavior: 'immediate'
+			});
+		}
+		if (findHistoricalStudent(db, record.studentNumber))
+			error(409, 'A student already has this student number.');
+		return createStudentAccount(account.student, request.headers, {
+			studentNumber: record.studentNumber,
+			record: (tx, userId) => recordHistoricalEnrollment(tx, record, actor, userId)
+		});
+	}
+);
+
+export const approveTransferCredit = command(
+	transferCreditSchema.extend({ userId: z.string().min(1) }),
+	({ userId, ...input }) => {
+		const { locals } = getRequestEvent();
+		validateUser(locals, [Role.ADMIN, Role.REGISTRAR]);
+		return db.transaction((tx) => recordTransferCredit(tx, input, locals.user, userId), {
+			behavior: 'immediate'
+		});
+	}
+);
+
 const studentCsvInput = z.object({ csv: z.string().max(STUDENT_CSV_MAX_BYTES) }).strict();
+
+export const previewHistoricalEnrollmentCsv = command(studentCsvInput, ({ csv }) => {
+	const { locals } = getRequestEvent();
+	validateUser(locals, [Role.ADMIN, Role.REGISTRAR]);
+	return previewHistoricalCsv(db, csv);
+});
+
+export const importHistoricalEnrollmentCsv = command(
+	studentCsvInput.extend({
+		matches: z.array(historicalImportMatchSchema).max(HISTORICAL_CSV_MAX_ROWS)
+	}),
+	({ csv, matches }) => {
+		const { locals } = getRequestEvent();
+		validateUser(locals, [Role.ADMIN, Role.REGISTRAR]);
+		return importHistoricalCsv(db, csv, matches, locals.user, (tx, number, details) => {
+			// Create an unconfigured student in the same transaction as the imported records.
+			const id = crypto.randomUUID();
+			tx.insert(user)
+				.values({
+					id,
+					name: formatPersonName(details),
+					firstName: details.firstName,
+					middleName: details.middleName,
+					lastName: details.lastName,
+					email: details.email,
+					role: Role.STUDENT
+				})
+				.run();
+			insertStudentProfile(tx, details, number, id);
+			reserveStudentNumber(tx, number);
+			return id;
+		});
+	}
+);
 function checkStudentBatch(preview: { rows: StudentCsvRow[]; issues: StudentCsvIssue[] }) {
 	const emails = new Set<string>();
 	for (const row of preview.rows) {
@@ -452,6 +592,20 @@ function checkStudentBatch(preview: { rows: StudentCsvRow[]; issues: StudentCsvI
 			continue;
 		}
 		emails.add(row.student.email);
+		if (
+			row.studentNumber &&
+			db
+				.select({ id: studentData.studentId })
+				.from(studentData)
+				.where(eq(studentData.studentId, row.studentNumber))
+				.get()
+		) {
+			preview.issues.push({
+				row: row.row,
+				field: 'studentNumber',
+				message: 'A student already has this student number.'
+			});
+		}
 		try {
 			rejectExistingEmail(row.student.email);
 		} catch (cause) {
@@ -494,9 +648,17 @@ async function createStudentBatch(preview: ReturnType<typeof checkStudentBatch>,
 		message: string;
 	}[] = [];
 	if (preview.issues.length) return { issues: preview.issues, results };
-	for (const row of preview.rows) {
+	// Reserve supplied numbers before assigning any generated numbers in the batch.
+	const ordered = [...preview.rows].sort(
+		(a, b) => Number(!!b.studentNumber) - Number(!!a.studentNumber)
+	);
+	for (const row of ordered) {
 		try {
-			const created = await createStudentAccount(row.student, headers);
+			const created = await createStudentAccount(
+				row.student,
+				headers,
+				row.studentNumber ? { studentNumber: row.studentNumber } : undefined
+			);
 			results.push({
 				row: row.row,
 				email: row.student.email,
@@ -530,7 +692,7 @@ async function createStudentBatch(preview: ReturnType<typeof checkStudentBatch>,
 				message:
 					'Not attempted because an earlier row failed. Resolve that failure before retrying this row.'
 			});
-	return { issues: [] as StudentCsvIssue[], results };
+	return { issues: [] as StudentCsvIssue[], results: results.sort((a, b) => a.row - b.row) };
 }
 
 export const importStudentCsv = command(studentCsvInput, async ({ csv }) => {
@@ -676,17 +838,7 @@ export const updateStudent = command(updateStudentSchema, (data) => {
 						.set({ studentId })
 						.where(eq(enrollment.studentId, current.studentId))
 						.run();
-					const generatedId = /^MA-(\d{4})(0[1-9]|1[0-2])-(\d{6})$/.exec(studentId);
-					if (generatedId) {
-						const lastNumber = Number(generatedId[3]);
-						tx.insert(studentSequence)
-							.values({ year: Number(generatedId[1]), month: Number(generatedId[2]), lastNumber })
-							.onConflictDoUpdate({
-								target: [studentSequence.year, studentSequence.month],
-								set: { lastNumber: sql`max(${studentSequence.lastNumber}, ${lastNumber})` }
-							})
-							.run();
-					}
+					reserveStudentNumber(tx, studentId);
 				}
 				// These fields span auth and academic tables: commit them together.
 				const result = saveAccountInformation(tx, data.userId, current.email, data);

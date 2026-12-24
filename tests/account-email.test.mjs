@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import ts from 'typescript';
+import { loadHistoricalModule } from './historical-enrollment-modules.mjs';
 import { HttpError, HandledHttpError } from '@sveltejs/kit/internal';
 import { isHttpError } from '@sveltejs/kit';
 import { betterAuth } from 'better-auth/minimal';
@@ -22,7 +23,10 @@ function loadModule(filename, dependencies = {}, sourceOverride) {
 	const exports = {};
 	new Function('require', 'exports', outputText)(
 		(id) =>
-			dependencies[id] ?? (id === '#lib/student-csv.js' ? studentCsv : undefined) ?? require(id),
+			dependencies[id] ??
+			(id === '#lib/student-csv.js' ? studentCsv : undefined) ??
+			loadHistoricalModule(id, loadModule, () => ({ studentCsv, schema })) ??
+			require(id),
 		exports
 	);
 	return exports;

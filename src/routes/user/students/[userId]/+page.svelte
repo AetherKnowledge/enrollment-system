@@ -23,6 +23,10 @@
 	let studentDialog = $state<StudentDialog>();
 	const student = $derived(data.student);
 	const record = $derived(student.studentData);
+	const transferCredits = $derived(record?.transferCredits ?? []);
+	const historyHref = $derived(
+		`${resolve('/user/students/history')}?${new URLSearchParams({ userId: student.id })}`
+	);
 	function editStudent() {
 		if (!data.canEdit || !record || resending || deleting) return;
 		studentDialog?.open({
@@ -155,6 +159,7 @@
 					</button>
 				{/if}
 				{#if record}
+					<a class="btn btn-outline btn-sm" href={historyHref}>Record enrollment history</a>
 					<a
 						class="btn btn-primary btn-sm"
 						href={resolve('/user/students/[userId]/enroll', { userId: student.id })}
@@ -300,6 +305,46 @@
 			currentEnrollmentId={record?.currentEnrollmentId}
 			studentUserId={student.id}
 		/>
+		{#if record}
+			<section class="portal-panel space-y-3 p-5" aria-labelledby="transfer-credit-history">
+				<div class="flex flex-wrap items-center justify-between gap-3">
+					<h2 id="transfer-credit-history" class="text-lg font-semibold">Transfer credits</h2>
+					<a class="btn btn-outline btn-sm" href={`${historyHref}&mode=credit`}>
+						Approve transfer credit
+					</a>
+				</div>
+				{#if transferCredits.length}
+					<div class="overflow-x-auto">
+						<table class="table table-sm">
+							<thead>
+								<tr>
+									<th>Equivalent subject</th>
+									<th>Credit term</th>
+									<th>Source</th>
+									<th>Record reference</th>
+									<th>Approved by</th>
+								</tr>
+							</thead>
+							<tbody>
+								{#each transferCredits as credit (credit.id)}
+									<tr>
+										<td>{credit.subject.code} · {credit.subject.name}</td>
+										<td>
+											{credit.schoolYearStart}–{credit.schoolYearStart + 1} · Semester {credit.semester}
+										</td>
+										<td>{credit.source}</td>
+										<td>{credit.reference}</td>
+										<td>{credit.approverName}</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					</div>
+				{:else}
+					<p class="text-sm text-base-content/60">No approved transfer credits.</p>
+				{/if}
+			</section>
+		{/if}
 	{/key}
 </section>
 

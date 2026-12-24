@@ -17,13 +17,13 @@
 		};
 		subjects: (Pick<
 			typeof enrollmentSubject.$inferSelect,
-			'id' | 'subjectCode' | 'subjectName' | 'source' | 'units' | 'grade'
+			'id' | 'subjectCode' | 'subjectName' | 'source' | 'units' | 'grade' | 'result'
 		> & { teacher?: { name: string } | null })[];
 	};
 </script>
 
 <script lang="ts">
-	import { formatGrade, getSemesterGwa } from '#lib/enrollment-grades.js';
+	import { formatGrade, formatSubjectGrade, getSemesterGwa } from '#lib/enrollment-grades.js';
 	import { resolve } from '$app/paths';
 	import { BookOpen, Eye, RotateCcw } from '@lucide/svelte';
 	import CORDownload from './CORDownload.svelte';
@@ -258,9 +258,10 @@
 									</td>
 									<td class="py-4 text-center tabular-nums">{subject.units}</td>
 									<td class="py-4 pr-5 text-center font-semibold tabular-nums sm:pr-6">
-										{entry.finalizedGrades
-											? formatGrade(subject.grade, 'INC (Incomplete)')
-											: 'Pending'}
+										{formatSubjectGrade(
+											{ ...subject, grade: entry.finalizedGrades ? subject.grade : null },
+											entry.finalizedGrades ? 'INC (Incomplete)' : 'Pending'
+										)}
 									</td>
 								</tr>
 							{/each}

@@ -58,7 +58,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 			.all()
 			.map((entry) => ({
 				...entry,
-				before: entry.before as EnrollmentSnapshot,
+				before: entry.action === 'imported' ? null : (entry.before as EnrollmentSnapshot),
 				after: entry.after as EnrollmentSnapshot
 			})),
 		canDrop: canDropEnrollment(locals.user.role, record),

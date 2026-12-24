@@ -10,7 +10,7 @@ import {
 import { validateUser } from '#lib/server/auth.js';
 import type { db } from '#lib/server/db/index.js';
 import { error } from '@sveltejs/kit';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 
 export function getCertificateOfRegistration(
 	database: typeof db,
@@ -66,7 +66,12 @@ export function getCertificateOfRegistration(
 				units: enrollmentSubject.units
 			})
 			.from(enrollmentSubject)
-			.where(eq(enrollmentSubject.enrollmentId, record.enrollment.id))
+			.where(
+				and(
+					eq(enrollmentSubject.enrollmentId, record.enrollment.id),
+					isNull(enrollmentSubject.result)
+				)
+			)
 			.orderBy(asc(enrollmentSubject.subjectCode), asc(enrollmentSubject.id))
 			.all();
 		if (!subjects.length) error(409, 'This enrollment has no registered subjects.');

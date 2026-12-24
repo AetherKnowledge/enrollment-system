@@ -13,6 +13,7 @@ import { isAPIError } from 'better-auth/api';
 import { error, isHttpError } from '@sveltejs/kit';
 import { z } from 'zod';
 import ts from 'typescript';
+import { loadHistoricalModule } from './historical-enrollment-modules.mjs';
 
 const require = createRequire(import.meta.url);
 function load(file, dependencies = {}) {
@@ -22,7 +23,10 @@ function load(file, dependencies = {}) {
 	const exports = {};
 	new Function('require', 'exports', outputText)(
 		(id) =>
-			dependencies[id] ?? (id === '#lib/student-csv.js' ? studentCsv : undefined) ?? require(id),
+			dependencies[id] ??
+			(id === '#lib/student-csv.js' ? studentCsv : undefined) ??
+			loadHistoricalModule(id, load, () => ({ studentCsv, schema })) ??
+			require(id),
 		exports
 	);
 	return exports;

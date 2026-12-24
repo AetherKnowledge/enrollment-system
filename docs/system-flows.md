@@ -1,6 +1,6 @@
 # Enrollment system: actions and flowcharts
 
-Updated October 20, 2026 against application commit `eb9988d`. Includes curriculum-owned prerequisites, frozen publication, assigned-version continuation, interrupted account-setup recovery, production diagnostic restrictions, retained same-term clearance, scoped notification visibility, paper approval, optional identity checks, provider selection, and encrypted settings credentials. The detailed [system guide](system-guide-source.md) and [DOCX](Enrollment-System-Complete-Guide.docx) provide exact gates, role procedures, defense answers, and limitations. Open this companion in a Mermaid-capable Markdown preview to render its charts.
+Updated 24 December 2026. See the [system guide](system-guide-source.md) and [Word edition](Enrollment-System-Complete-Guide.docx) for full procedures and defense questions. Open this companion in a Mermaid-capable preview to render the diagrams.
 
 **Reading guide:** rectangles are actions/results; diamonds are checks. A confirmation's **Cancel/No** path stops without saving unless stated otherwise. Database updates and email delivery are separate steps.
 
@@ -23,8 +23,9 @@ Updated October 20, 2026 against application commit `eb9988d`. Includes curricul
 14. [Search, filters, history, and pagination](#14-search-filters-history-and-pagination)
 15. [Email settings](#15-email-settings)
 16. [Errors and shared controls](#16-errors-and-shared-controls)
-17. [Unfinished screens and controls](#17-unfinished-screens-and-controls)
+17. [Notification inbox and unfinished controls](#17-notification-inbox-and-unfinished-controls)
 18. [Backend action index](#18-backend-action-index)
+19. [Historical enrollment and transfer credits](#19-historical-enrollment-and-transfer-credits)
 
 ## 1. System overview and access
 
@@ -43,21 +44,24 @@ flowchart TD
     Role -->|Admin| Admin[Staff dashboard and navigation]
     Role -->|Registrar| Registrar[Staff dashboard and navigation]
     Role -->|Student| Student[Student dashboard]
+    Role -->|Teacher| Teacher[Assigned students and grade drafts]
     Admin --> Catalog[Manage programs, subjects, and curricula]
     Admin --> Registrars[Create registrar accounts]
     Admin --> Students[Create and view students]
     Registrar --> Students
     Registrar --> ReadCatalog[View programs, subjects, and curricula]
-    Students --> Enroll[Enroll student]
-    Enroll --> Grades[Save and finalize grades]
-    Grades --> Clearance[Verify clearance]
+    Students --> Enroll[Direct enrollment or confirm a program request]
+    Student --> Program[Choose program and request enrollment]
+    Program --> Enroll
+    Enroll --> Grades[Teachers save drafts and staff finalizes grades]
+    Grades --> Clearance[Staff verifies clearance]
     Clearance --> Complete[Enrollment completed]
     Complete --> MeetingRequired{Failed grades?}
-    MeetingRequired -->|No| Next[Enroll for next term]
+    MeetingRequired -->|No| Next[Student can request the next enrollment]
     MeetingRequired -->|Yes| MeetingDone{Registrar follow-up completed?}
     MeetingDone -->|Yes| Next
     MeetingDone -->|No| FollowUp
-    Next --> Enroll
+    Next --> Program
     Grades --> FollowUp[Send meeting request if failed or INC]
     FollowUp --> Close[Complete follow-up after meeting]
     Close --> Recheck{Grades and clearance complete?}
@@ -66,7 +70,7 @@ flowchart TD
     Enroll --> Drop[Drop current active enrollment]
     Drop --> Again[Enroll again; prefill dropped term and subjects]
     Again --> Enroll
-    Student --> Own[View own enrollment, history, curriculum, and profile]
+    Student --> Own[View current enrollment and profile]
 ```
 
 | Capability                                            | Admin                                                  | Registrar                                   | Student                      |
@@ -79,8 +83,7 @@ flowchart TD
 | Disable/enable registrar accounts                     | Yes                                                    | No                                          | No                           |
 | Delete registrar accounts                             | Yes                                                    | No                                          | No                           |
 | Revoke account sessions                               | Students and registrars                                | Students only                               | No                           |
-| Manage programs, subjects, curricula                  | Yes                                                    | View only                                   | Own assigned curriculum only |
-| Edit grades                                           | Current/historical, unfinalized only                   | Current, unfinalized only                   | No                           |
+| Manage programs, subjects, curricula                  | Yes                                                    | View only                                   | Current enrollment subjects |
 | Finalize grades                                       | Current/historical, not already finalized              | Current, not already finalized              | No                           |
 | Correct enrollment details and subjects               | Current/historical, status `enrolled`, unfinalized     | Current, status `enrolled`, unfinalized     | No                           |
 | Void incorrect enrollment                             | Current/historical, unfinalized and not already voided | Current, unfinalized and not already voided | No                           |
@@ -90,7 +93,7 @@ flowchart TD
 | Configure outgoing email                              | Yes                                                    | No                                          | No                           |
 | View own profile                                      | Yes                                                    | Yes                                         | Yes                          |
 
-Grade editing/finalization always requires completed student account setup, unfinalized grades, and an enrollment that is neither dropped nor voided. Finalized grades are locked for both roles until an admin explicitly reopens the enrollment with a reason. Role restrictions are checked on the server as well as reflected in the UI. Public sign-up is disabled.
+Assigned teachers save drafts on eligible current enrollments. Administrators and registrars review and finalize eligible saved grades after account setup. An administrator reopens finalized grades with a recorded reason. The server enforces role and enrollment checks. Public sign-up is disabled.
 
 ## 2. Create students and registrars
 
@@ -115,14 +118,14 @@ flowchart TD
     Delivery -->|Yes| Route{Enroll now?}
     Keep --> Route
     Route -->|Yes| Enrollment[Open enrollment page; academic details entered there]
-    Route -->|No| Details[Open student details; enrollment can happen later]
+    Route -->|No| Details[Open student details; student can request enrollment after setup]
     Type -->|No| RegistrarInvite[Request registrar setup email]
     RegistrarInvite --> RegistrarSent{Setup request succeeds?}
     RegistrarSent -->|Yes| RegistrarList[Close dialog, refresh registrar list, show success]
     RegistrarSent -->|No| RegistrarError[Refresh list; show account created but email failed; offer resend]
 ```
 
-- Student numbers use `MA-YYYYMM-000001`; numbering resets monthly using Manila time.
+- Student numbers can preserve a unique original number. Generated numbers use `MA-YYYYMM-000001` and a Manila monthly sequence. **Import students** also supports an optional original number. Bulk-created students choose a program after setup.
 - Creating a student does not create an enrollment. Program, year, semester, section, and subjects are saved when enrolling.
 - No applicant record or document uploads are involved.
 - **Resend verification** on an unfinished student/registrar account requests another setup link. Despite the backend name `resendMagicLink`, this uses password-reset account setup, not passwordless login.
@@ -172,6 +175,10 @@ Setup/reset links expire after 24 hours. Both password pages call the same reset
 
 ## 4. Enrollment eligibility and defaults
 
+After setup, students without a current enrollment select their program in **Enrollment** and choose **Request enrollment**. Continuing students can do this after clearance verification, subject to applicable academic and document gates. The separate **Enrollment requests** table supports search by student name, number, or email and filters for program, curriculum, year, semester, year level, and section.
+
+For a first request, pick a section. For a continuing request, review the proposed section and subjects. **Edit enrollment details** opens the full editor. Staff can also use direct enrollment from the student record. Confirmation records the enrollment and sends an in-app notice. Email delivery is attempted after saving.
+
 ```mermaid
 flowchart TD
     Click[Click Enroll student, Enroll for next term, or Enroll again] --> Access[Server checks admin or registrar and student identity]
@@ -208,6 +215,8 @@ Defaults are editable; reenrollment creates a new record. Restoring a dropped en
 An absent/inactive program or unavailable curriculum stops loading with an actionable error. Reenrollment checks run again when saving, so an old open form cannot bypass changed enrollment or curriculum state.
 
 ## 5. Enrollment editor and saving
+
+Each section holds up to 50 students for the same program, school year, semester, and year level. The form shows seats filled and whether the section is full. The server rechecks capacity when saving.
 
 ```mermaid
 flowchart TD
@@ -275,42 +284,17 @@ This list can include earlier terms. The reenrollment confirmation warning speci
 
 ```mermaid
 flowchart TD
-    View[Click View enrollment from current card or history] --> Page[Load student, enrollment, subjects, and role permissions]
-    Page --> Dropped{Dropped, voided, or account setup unfinished?}
-    Dropped -->|Yes| Locked[Show read-only grades and lock explanation]
-    Dropped -->|No| Finalized{Grades finalized?}
-    Finalized -->|Yes| Locked
-    Locked --> Reopen{Admin and finalized enrolled or completed record?}
-    Reopen -->|Yes| Reason[Reopen with reason and confirmation]
-    Reason --> Reset[Reset finalization, clearance, meeting request, and follow-up; notify student]
-    Reset --> Page
-    Finalized -->|No| Role{Staff role}
-    Role -->|Admin| Admin[Can edit current or historical unfinalized grades]
-    Role -->|Registrar| Registrar{Current enrollment?}
-    Registrar -->|No| Locked
-    Registrar -->|Yes| Editable[Edit grades available]
-    Admin --> Editable
-    Editable --> Edit[Click Edit grades; enter 1 to 5 or leave blank]
-    Edit --> Save[Click Save grades]
-    Save --> Valid{Values valid and original grades still match database?}
-    Valid -->|No| Reject[Show validation or concurrent-change error]
-    Valid -->|Yes| Write[Save changed grades atomically; leave editing mode]
-    Write --> Finalize[Click Finalize grades with saved changes only]
-    Page -->|Eligible, already saved grades| Finalize
-    Finalize --> Confirm{Confirm release and warning for blank grades?}
-    Confirm -->|No| Page
-    Confirm -->|Yes| Check[Recheck permission, setup, subjects, and exact reviewed saved grades]
-    Check --> Success{All checks pass?}
-    Success -->|No| Error[Show error; reload and review if grades changed]
-    Success -->|Yes| Commit[Save finalizedGrades=true; blank grades represent INC]
-    Commit --> Status[Status becomes completed if clearance already verified; otherwise enrolled]
-    Status --> Notify[Attempt grades-finalized email, including program and term]
-    Notify --> Release[Grades visible to student; grade editing locked for both roles]
+    Teacher[Teacher opens an assigned student] --> Eligibility{Current eligible enrollment?}
+    Eligibility -->|Yes| Draft[Save grades for assigned subject rows]
+    Eligibility -->|No| Wait[Review account or enrollment status]
+    Draft --> Staff[Administrator or Registrar reviews saved grades]
+    Staff --> Verify{Release reviewed values?}
+    Verify -->|Yes| Release[Finalize grades and notify student]
+    Verify -->|No| Staff
+    Release --> Student[Student sees released grades]
 ```
 
-Grade meanings: **1.00–3.00 = passed**, **above 3.00–5.00 = failed**, **null before finalization = no grade**, **null after finalization = INC**. INC is represented by a null value plus finalized state, not by storing the text `INC` in the grade column.
-
-**Cancel editing** restores saved grades; dirty drafts require confirmation. Navigating away from unsaved grades also prompts. Finalization does not save an unsaved grade draft. After reopening, an admin can correct details/grades, finalize again to release them and send a new finalization notice, retain any same-term clearance approval. Refinalization restores completed status when that approval remains valid. Reopening alone sends its own enrollment-update email; it does not finalize grades.
+Numeric grades of 1.00–3.00 pass. Values above 3.00 through 5.00 fail. Blank draft grades display Pending and finalized blanks display INC. An administrator can reopen eligible grades for correction. Same-term reopening retains verified clearance, and refinalization can restore completed status.
 
 ## 7a. Correcting, voiding, and reopening enrollment
 
@@ -377,7 +361,8 @@ flowchart TD
     Paper --> Manual[Staff explicitly confirms receipt and review]
     Manual --> Guard[Recheck current record, finalized grades and revision]
     Guard --> SavePaper[Save manual verifier ID, retained name and timestamp]
-    Mode -->|Yes| Upload[Upload JPEG, PNG or WebP and form corners]
+    Mode -->|Yes| Download[Download clearance with student number and current term]
+    Download --> Upload[Complete and upload the form with its outline]
     Upload --> Local{Template and office checks pass?}
     Local -->|No| Findings[Return findings; no new saved submission]
     Local -->|Yes| Personal{Personal verification enabled?}
@@ -389,8 +374,8 @@ flowchart TD
     Result -->|Mismatch| Findings
     Result -->|Match or review| Ready[Recheck policy and revisions; save ready evidence]
     Disabled --> Ready
-    Ready --> Request[Student explicitly requests review; template and document gates]
-    Request --> Review[Staff opens exact original and saved report]
+    Ready --> Request[Student selects Send for review]
+    Request --> Review[Staff opens original and findings in Clearances]
     Review --> Accept{Staff accepts evidence?}
     Accept -->|No| Reject[Reject with reason; replace and request again]
     Reject --> Upload
@@ -398,7 +383,7 @@ flowchart TD
     Confirm --> Verify[Verify exact request with current revision and lifecycle guards]
     Verify --> Complete[Set submittedClearance and completed]
     SavePaper --> Complete
-    Complete --> Next[Next enrollment separately checks follow-up, documents and curriculum prerequisites]
+    Complete --> Next[Student chooses a program and requests enrollment]
 ```
 
 Administrators save automation/personal-check policy and selected provider/model in Settings > Clearance. Cloud keys are encrypted settings secrets; configured flags, not saved keys, reach the browser. Connection/model/handwriting tests can use unsaved overrides without approving clearance or changing production settings. Online upload/request is rejected in paper mode and the online request queue is empty. With automation enabled, paper confirmation cannot bypass uploaded-request review. Re-enabling automation preserves recorded paper approvals.
@@ -449,7 +434,7 @@ flowchart TD
     Eligible -->|Yes| Click[Click Drop enrollment]
     Click --> Confirm{Confirm drop warning?}
     Confirm -->|No| View
-    Confirm -->|Yes| Commit[Recheck eligibility; save status=dropped and droppedAt]
+    Confirm -->|Yes| Commit[Save drop reason, optional notes, and timestamp]
     Commit --> Email[Attempt dropped-enrollment email]
     Email --> Student[Dashboard displays dropped record and reenrollment guidance]
     Commit --> ReadOnly[Preserve subjects and grades; lock editing and finalization]
@@ -547,6 +532,8 @@ flowchart TD
     Reference -->|No| Delete[Delete record; refresh catalog]
 ```
 
+Subject catalog year level and semester fields are display-only. Curriculum rows determine academic placement and store the assigned teacher. Search by teacher name or email when assigning one.
+
 Program active-curriculum selection uses the same publication/activation rules as the curriculum page. Clearing its selection leaves no active curriculum. Program active state controls availability for new enrollment. Published curriculum snapshots and recorded enrollment subjects preserve their stored names/codes when catalogs change.
 
 `setProgramStatus` and `setSubjectStatus` also exist as server commands. Current forms save active/inactive state through `createProgram`/`updateProgram` and `createSubject`/`updateSubject`; the dedicated status commands have no separate current button.
@@ -582,16 +569,16 @@ flowchart TD
 - Student program filter is searchable and gets options from all programs. Section choices are A–D; year/semester options use stored academic values.
 - Student academic filters follow the linked current enrollment, not any historical enrollment. **Has current enrollment** checks whether a linked record exists; a linked dropped/completed record still counts as present.
 - **Masterlist** (`/user/masterlist`) is available to admin and registrar. School year, semester, searchable program, year level, and section dropdowns update results automatically. It defaults to the latest recorded enrolled/completed term and lists enrolled/completed records from that specific term, including historical classes even after a student changes program or section. Dropped/voided attempts and students without an enrollment are excluded; voided-only academic values do not supply filter options. There is no name search, Apply button, or pagination: 50 students load initially, with additional batches loaded on scroll or **Load more** until all matching students appear. Each batch rechecks staff access and retains the selected term and class. Changing filters cancels pending row requests and starts a fresh list; failed batches offer **Retry**. Student names open profiles and **View** opens that term's enrollment. **Reset filters** returns to the latest term.
-- **Download CSV** exports the entire filtered masterlist, including students not yet loaded on screen. The file includes a class/term heading, a blank row, and **No., Student ID, Surname, Given Name, Middle Name** columns using saved name parts and surname order. Empty middle names stay blank. UTF-8 preserves accented names; spreadsheet formulas are neutralized. Exports recheck admin/registrar access, exclude dropped/voided records, and use private, non-cacheable responses. Download stays disabled while filter changes are pending or failed so it cannot export a different scope from the selected filters.
+- **Download CSV** exports the entire filtered masterlist, including students not yet loaded on screen. The file includes a class/term heading, a blank row, and **No., Student ID, Program, Year Level, Section, Surname, Given Name, Middle Name** columns using saved name parts and surname order. Empty middle names stay blank. UTF-8 preserves accented names; spreadsheet formulas are neutralized. Exports recheck admin/registrar access, exclude dropped/voided records, and use private, non-cacheable responses. Download stays disabled while filter changes are pending or failed so it cannot export a different scope from the selected filters.
 - Setup/verification filters concern account setup, not an enrollment pending state. Enrollment statuses are `enrolled`, `completed`, `dropped`, and `voided`.
 - History's **Current** badge means the record matches `currentEnrollmentId`; it is independent of enrollment status. The ordinary `enrolled` badge is omitted while other statuses remain visible.
-- History filters do not write to the database. Staff history links open an enrollment detail record; students review their history read-only.
+- History filters do not write to the database. Staff history links open that enrollment’s detail page. Students see their own current enrollment.
 
 ### Certificate of Registration (COR)
 
 ```mermaid
 flowchart TD
-    Open[Open enrollment history or staff enrollment details] --> Eligible{Enrolled or completed record?}
+    Open[Open student Enrollment or staff enrollment details] --> Eligible{Enrolled or completed record?}
     Eligible -->|No| Hidden[No Download COR button for dropped or voided records]
     Eligible -->|Yes| Download[Click Download COR]
     Download --> Access[Server checks session, role, and student ownership]
@@ -601,7 +588,7 @@ flowchart TD
     PDF --> Save[Download COR PDF; private response without caching]
 ```
 
-Admin and registrar can download any eligible student's COR. Students can download only their own, including completed historical terms. The server rechecks enrollment status on every request to `/user/enrollment/[enrollmentId]/cor`; hiding the button is not the authorization boundary. Subject codes, names, and custom units come from that enrollment's saved subjects, rather than the current catalog or curriculum. The compact COR includes program name and code, sex, birth date, and the CHED UniFAST / TESDA provincial scholarship notices below the subjects. Missing personal fields display **Not recorded**. Downloads include no grades, itemized fees, payment details, signatures, seals, or account secrets. Long values wrap, and long subject lists continue across pages with repeated headings; both funding notices stay together on the final page. Staff downloads are also available from the current-enrollment card.
+Admin and registrar can download any eligible student's COR. Students can download only their own eligible records. The student Enrollment page displays the current record. The server rechecks enrollment status on every request to `/user/enrollment/[enrollmentId]/cor`; hiding the button is not the authorization boundary. Subject codes, names, and custom units come from that enrollment's saved subjects, rather than the current catalog or curriculum. The unique serial begins with `COR-` near the top of every page. The Registrar can mark the printed certificate wherever appropriate. The compact COR includes program name and code, sex, birth date, and the CHED UniFAST / TESDA provincial scholarship notices below the subjects. Missing personal fields display **Not recorded**. Downloads include no grades, itemized fees, payment details, signatures, seals, or account secrets. Long values wrap, and long subject lists continue across pages with repeated headings; both funding notices stay together on the final page. Staff downloads are also available from the current-enrollment card.
 
 Student creation and editing require birth date and sex, stored on the student record and displayed in student details, profile, and COR. Birth dates use `YYYY-MM-DD` calendar dates; invalid or future dates are rejected. Student and registrar accounts require first and last names; middle name is optional and stored as an empty string when omitted. Name parts are stored on `user`, and both creation and editing compose `user.name` from them. Admins can edit registrar details through **Edit registrar** in the account dropdown. Students cannot edit names through the generic auth API.
 
@@ -730,7 +717,7 @@ The table records current control behavior:
 
 The inbox and student dashboard use saved events matching outgoing email types. Academic event notifications are saved with their state changes even if email delivery fails; meeting-request events are saved after successful delivery. Account notifications contain safe setup/reset text only, never one-time links or tokens. The top-bar badge uses the same server-enforced visibility; unread badges are shown only for student recipients. Historical events are not backfilled.
 
-**Reports:** changing the report, school year, semester, program, year level, or section updates results automatically. Rapid dropdown changes are grouped into one request; failed updates offer **Retry**. Print and CSV controls wait until the update finishes. Reports use that term's enrollment records, not current class assignments. Enrollment summary counts include dropped attempts and show distinct student counts separately. Other academic reports exclude dropped attempts; the dropped report lists them explicitly. Every report, export, and academic filter-option query excludes voided records. Draft grade outcomes remain Pending, finalized null grades are INC, and next-term readiness follows the same failed-grade meeting rule as enrollment. Historical enrollments are labeled rather than presented as ready for reenrollment. **Download CSV** exports all matching rows with spreadsheet formula protection and rechecks staff permissions. **Print / PDF** prints the complete generated report with scope and Manila timestamp, omitting workspace controls. Reports do not change student or enrollment data.
+**Reports:** changing the report, school year, semester, program, year level, or section updates results automatically. Rapid dropdown changes are grouped into one request; failed updates offer **Retry**. Print and CSV controls wait until the update finishes. Reports use that term's enrollment records, not current class assignments. Enrollment summary counts include dropped attempts, distinguish unique students, and show a total at the bottom. The dropped report shows the recorded reason category and optional notes. Other academic reports exclude dropped attempts; the dropped report lists them explicitly. Every report, export, and academic filter-option query excludes voided records. Draft grade outcomes remain Pending, finalized null grades are INC, and next-term readiness follows the same failed-grade meeting rule as enrollment. Historical enrollments are labeled rather than presented as ready for reenrollment. **Download CSV** exports all matching rows with spreadsheet formula protection and rechecks staff permissions. **Print / PDF** prints the complete generated report with scope and Manila timestamp, omitting workspace controls. Reports do not change student or enrollment data.
 
 ## 18. Backend action index
 
@@ -775,3 +762,25 @@ Exported remote commands are covered above. Source links are relative to this do
 | [settings.remote.ts](../src/lib/actions/settings.remote.ts)     | `updateSystemSettings`         | Save outgoing-email settings                                                                                           |
 
 Additional source owners: [enrollment rules](../src/lib/server/enrollment.ts), [enrollment correction and audit](../src/lib/server/enrollment-corrections.ts), [grade permissions and student history](../src/lib/server/student-enrollment.ts), [curriculum publication](../src/lib/server/curriculum.ts), [dashboard data](../src/lib/server/student-dashboard.ts), [staff enrollment buttons](../src/routes/user/students/EnrollmentDetails.svelte), [enrollment editor](../src/routes/user/students/EnrollmentEditor.svelte), [navigation](../src/lib/components/Sidebar/navigation.ts), [authentication](../src/lib/server/auth.ts), and [public errors](../src/lib/errors.ts).
+
+## 19. Historical enrollment and transfer credits
+
+Open **Students**, then **Enrollment history**. Search for the original student number or enter an unused number for a new account. Choose a published curriculum, enter the recorded school year, year level, semester, section, and reference, then add recorded subjects. Use **Add curriculum subjects** to load the selected term and its assigned teachers. Record grades, remove courses never taken, and add extra catalog subjects as needed.
+
+```mermaid
+flowchart TD
+    Grid[Type, paste, or upload historical rows] --> Entry{Student entry}
+    Entry -->|Student number| Match[Enter original student number]
+    Entry -->|New student| Profile[Enter original number and account details]
+    Match --> Preview[Preview rows]
+    Profile --> Preview
+    Preview --> Errors{Student has errors?}
+    Errors -->|Yes| Repair[Edit the cells and preview again]
+    Repair --> Preview
+    Errors -->|No| Import[Import ready enrollments as student groups]
+    Import --> Done[Completed rows move to the bottom]
+```
+
+A blank CSV teacher email records **Unrecorded**. Enter an existing teacher email for a known assignment. Use `INC` for a finalized incomplete grade and `dropped` or `withdrawn` for a recorded subject withdrawal. Staff can send setup links from the newly created student profiles.
+
+Use **Approve transfer credit** to record an equivalent subject, earlier term, institution, and official reference. An approved earlier credit can satisfy a later prerequisite. See the [CSV and practice instructions](examples/README.md#historical-enrollment-import).

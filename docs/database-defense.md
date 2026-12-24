@@ -38,7 +38,7 @@ Encryption does not erase historical SQLite pages, WAL files, or old plaintext b
 npm run db:defense
 ```
 
-This creates `defense/defense.db` from the repository's current migrations and synthetic sample users, a program, curriculum, subject, enrollment and grade. It never reads `.env` or the live database. It includes the same schema but no live data, credentials, passwords, sessions, verification tokens, uploaded files, or storage configuration. Demo emails use `example.invalid`; demo users have no login accounts. Existing output is never overwritten. To regenerate, choose another destination explicitly:
+This creates `defense/defense.db` from the repository's current migrations. It contains synthetic administrator, registrar, teacher, and student records, plus a program, curriculum, assigned subject, enrollment, and grade. Demo emails use `example.invalid`. The generator reads the migration files and writes a fresh database at the chosen destination. To regenerate, choose a different destination.
 
 ```sh
 npm run db:defense -- defense/another-demo.db

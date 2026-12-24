@@ -1,24 +1,24 @@
-<!-- Editable source for Enrollment-System-Complete-Guide.docx. Source inspection: 20 October 2026. -->
+<!-- Editable source for Enrollment-System-Complete-Guide.docx. Source inspection: 24 December 2026. -->
 
 # 1. What the system does
 
-The BPC Enrollment Portal coordinates student accounts, academic catalogs, enrollment records, grades, clearance review, and preparation for another term. It gives administrators broad system control, registrars academic operating tools, and students access to their own academic information and clearance requests.
+The BPC Enrollment Portal coordinates student accounts, academic catalogs, enrollment records, grades, clearance review, and preparation for another term. Administrators manage system settings, registrars manage academic workflows, teachers enter assigned grades, and students submit enrollment and clearance requests.
 
 The central record is an enrollment for one student in one school year and semester. That enrollment owns the curriculum assignment, year level, section, subject attempts, grades, clearance flag, follow-up timestamps, and lifecycle status. A student can have many historical enrollments but has one explicit current-enrollment link. Most current-work screens follow that link rather than guessing from the latest date.
 
 ## 1.1 The full student journey
 
-1. An administrator or registrar creates the student's account and personal record. The system assigns a student number and requests a setup email.
-2. The student follows the email link and chooses a password. Staff can create the first enrollment before this setup finishes, but grade processing later requires completed setup.
-3. Staff chooses a program and its usable published curriculum, reviews the term, selects subjects, and saves the enrollment.
-4. Staff enters and saves grades. Those values remain provisional until staff finalizes them.
-5. After finalization, the student checks the released results. With automation enabled, the student submits a signed clearance image for the current term; with automation disabled, the student brings paper clearance to the Registrar.
-6. Online analysis checks template and office marks. When personal verification is enabled, it also checks writing presence and selected-provider identity transcription. Eligible results become ready; local failures and identity mismatches remain blocked. Personal checks can be disabled without removing template/office checks.
-7. In online mode the student explicitly requests review; staff reviews the original, then rejects with a reason or verifies the exact request. Identity-review cases need explicit identity confirmation. In paper mode staff instead confirms receipt/review and records manual approval; no online request is required.
-8. Verification completes the current enrollment's clearance requirement. Current failed grades additionally require a completed Registrar follow-up before another ordinary enrollment.
-9. Staff opens the next-term editor, reviews calculated defaults, prerequisites, and outstanding subjects, and saves a new enrollment. Requested final-year documents must be verified before ordinary final-semester enrollment. The old enrollment remains in staff-accessible history.
 
-![Flowchart 1. Complete student lifecycle. First enrollment is staff-created; later clearance requests do not automatically create another enrollment.](system-guide-assets/01-lifecycle.png)
+1. Administrator or registrar creates the student account. Staff can enroll the student immediately or choose **Enroll later**. Accounts from **Import students** follow the enrollment request path after setup.
+2. After setup, a student without a current enrollment chooses a program and selects **Request enrollment**. The initial request uses Year 1 and Semester 1. Staff reviews it in **Enrollment requests** and chooses a section.
+3. Staff reviews the program, curriculum, term, section, subjects, and teacher assignments. A section can hold up to 50 students for that program, school year, semester, and year level. Saving records the enrollment and attempts the confirmation email.
+4. Assigned teachers save draft grades for their subjects. Authorized staff reviews and finalizes the saved results. The student sees grades after release.
+5. The student downloads the current-term clearance, which fills the original student number, semester, and school year. In online mode they complete the form, upload it, check the evidence, and select **Send for review**. In paper mode they bring the completed form to staff.
+6. In **Clearances**, staff reviews the online submission and approves it or requests a replacement. Paper approval is recorded from enrollment details. Identity-review cases require staff to confirm the original name and number.
+7. Once clearance is verified, the student chooses a program and selects **Request enrollment** for the next term. Failed-grade follow-up, required documents, and curriculum prerequisites still apply when relevant.
+8. Staff opens **Enrollment requests**. A continuing student starts with the prior section and the applicable curriculum subjects. Staff can open **Edit enrollment details** for changes, then confirm enrollment.
+
+![Flowchart 1. Student account setup, separate clearance and program requests, and staff enrollment approval.](system-guide-assets/01-lifecycle.png)
 
 ## 1.2 Records that sound similar but mean different things
 
@@ -31,21 +31,21 @@ The central record is an enrollment for one student in one school year and semes
 | Enrollment           | One student's actual term registration. It contains its own class details and selected curriculum.                                                             |
 | Enrollment subject   | One subject attempt in an enrollment. It stores subject snapshots, units, and a draft or released grade.                                                       |
 | Clearance submission | One currently saved image/report for an enrollment, with request and review state.                                                                             |
-| Enrollment request   | Student explicitly submits an eligible saved clearance for staff review; identity may be matched or awaiting human review. This does not create an enrollment. |
+| Enrollment request | A program and proposed term submitted by a student after setup, or after clearance verification for continuing enrollment. Staff reviews and confirms enrollment. |
 | Completed enrollment | Term has finalized grades and verified clearance. Failed-grade follow-up may still block the next enrollment.                                                  |
 | Notification         | A saved account or academic event. It is not proof that an email reached the recipient's inbox.                                                                |
 
 ## 1.3 Scope and evidence
 
-This guide describes implemented behavior inspected on 20 October 2026 against application baseline `eb9988d` (secured api keys). It includes curriculum-owned frozen prerequisites and assigned-version continuation, interrupted setup recovery, student CSV import and semester GWA, scoped notification visibility, paper clearance approval, optional identity verification, Gemini/OpenAI/Ollama selection, bounded clearance checks, and encrypted settings credentials. Reopening preserves same-term clearance; school-year/semester corrections invalidate approval. No live operational database or provider account was inspected. Current code takes precedence over older notes.
+This edition follows the workspace source reviewed on 24 December 2026. It covers separate clearance and enrollment queues, section limits, historical enrollment entry and CSV repair, teacher assignments, and transfer credits. For historical import procedures and examples, see Chapter 26.
 
-Chapter 24 explains required documents. Chapter 25 contains 80 possible defense questions with suggested answers and demonstration evidence. These answers describe implemented behavior and do not invent accuracy, throughput, satisfaction, or compliance results.
+Chapter 24 explains required documents. Chapter 25 contains 80 possible defense questions with suggested answers and demonstration evidence. Chapter 26 covers historical imports and transfer credits. These answers describe implemented behavior and do not invent accuracy, throughput, satisfaction, or compliance results.
 
 Flowcharts show major checks and branches; procedures supply transaction, validation, concurrency, and exception details. A stopped branch requires its stated issue to be resolved. Canceling confirmation leaves saved data unchanged unless an earlier step already saved a separate record.
 
 # 2. Accounts, responsibilities, and permission boundaries
 
-There are exactly three application roles: `admin`, `registrar`, and `student`. There is no separate applicant, instructor, cashier, office approver, parent, or department account role in the current implementation. Staff enters grades and reviews office clearance evidence through the academic screens.
+The application has four roles: administrator, registrar, teacher, and student. Teachers enter grades for their assigned subjects. Administrators and registrars finalize grades, review clearance, and confirm enrollment.
 
 ## 2.1 Permission matrix
 
@@ -57,8 +57,8 @@ There are exactly three application roles: `admin`, `registrar`, and `student`. 
 | Create/edit student accounts and personal details | Yes                                                            | Yes                                     | No                                             |
 | Delete a student                                  | Only unfinished setup with no current or historical enrollment | Same rule                               | No                                             |
 | Revoke student sessions                           | Yes                                                            | Yes                                     | No staff session controls                      |
-| Create first/subsequent enrollments               | Yes                                                            | Yes                                     | No; submits clearance review request only      |
-| Edit/finalize grades                              | Current and historical, when allowed by lifecycle              | Current only, when allowed by lifecycle | View released own grades only                  |
+| Create first/subsequent enrollments | Confirm requests or enroll directly | Confirm requests or enroll directly | Choose a program and request enrollment |
+| Finalize grades | Current and historical when eligible | Current when eligible | View released own grades |
 | Correct an enrollment                             | Current/historical enrolled, unfinalized                       | Current enrolled, unfinalized           | No                                             |
 | Void an incorrect enrollment                      | Current/historical, unfinalized, not already voided            | Current only, same lifecycle checks     | No                                             |
 | Reopen finalized grades                           | Yes, with reason                                               | No                                      | No                                             |
@@ -86,13 +86,17 @@ Administrators should distinguish operational fixes from historical corrections.
 
 ## 2.3 Registrar responsibility
 
-The registrar manages student information and the term workflow: enrollment, grade drafts, finalization, clearance review, meeting requests, follow-up completion, and current-enrollment corrections. Registrars use the masterlist and reports to prepare operational outputs. They can view catalog plans but cannot maintain those catalogs or system settings.
+The registrar manages student records, confirms enrollments, finalizes grades, reviews clearance, completes follow-ups, and corrects eligible current records. Registrars can record historical terms and approve transfer credits. They use the masterlist and reports for academic outputs and can view published plans.
 
-A registrar cannot reopen finalized grades or edit historical grades. Those cases require an administrator. The resend-setup backend command permits registrar targets of student or registrar roles; the normal registrar navigation still exposes student management rather than a registrar account-management page.
+An administrator can reopen eligible finalized records with a reason. Registrars can resend student setup links from student profiles.
 
 ## 2.4 Student responsibility
 
-The student completes setup, protects account access, reviews current enrollment and released grades, uploads the correct current-term clearance and requested academic documents, explicitly requests clearance review, reads notices, and follows up with staff. Students cannot select/save enrollment subjects, enter grades, approve documents/clearance, or mark a meeting completed. Historical enrollment browsing and curriculum pages are no longer student-facing; staff retains historical academic records.
+Students complete setup, choose a program when requesting enrollment, review current enrollment and released grades, submit clearance and academic documents, read notices, and follow up with staff. Staff confirms section and subjects. The Enrollment page shows the current linked record.
+
+## 2.5 Teacher responsibility
+
+Teachers view their assigned students and save grades on eligible current enrollments. Staff reviews saved grades and finalizes them for student release. Administrators manage teacher accounts.
 
 Sources: S01–S04, S08–S15.
 
@@ -194,9 +198,9 @@ Sources: S03, S04, S06.
 
 Administrators and registrars open Students and choose Add Student. The dialog collects personal information and offers immediate enrollment or enrollment later. The default create-and-enroll path opens the enrollment editor after successful account creation.
 
-**Import CSV** on the Students page creates student accounts in batches of up to 100 rows / 256 KB. Download the template, fill first_name, last_name, email, birth_date, sex, contact_number and address; middle_name is optional. Dates use YYYY-MM-DD, sex is female/male, and phone columns should be kept as text to preserve leading zeros. Quoted commas, escaped quotes and multiline addresses are supported.
+Open **Students**, then **Import students**. Type in cells, paste from Excel, or upload a CSV of up to 100 rows and 256 KB. Fill first name, last name, email, birth date, sex, contact number, and address. Middle name and original student number are optional. Use YYYY-MM-DD for dates and keep phone and student numbers as text in the spreadsheet.
 
-Preview validates every row with the same creation rules, detects duplicate emails within the file, and rejects existing account emails. The server repeats validation when importing; validation errors create no accounts. Student numbers are generated automatically, enrollment remains unset, and the existing account-setup invitation flow runs for each student. Mail failures retain the created account and show a resend warning. Import creates rows sequentially rather than in one batch transaction. The first runtime creation failure preserves earlier successes and stops all further writes; results identify created, failed and unattempted rows. Review the student list before retrying after a lost response. Existing accounts are never overwritten.
+Valid rows create accounts and move to the bottom. Rejected rows stay editable with validation messages. Staff can fix and retry them. A blank student number creates a generated number. Accounts created by this workflow receive setup invitations and can request enrollment after setup.
 
 | Field                  | Current rule                                                                                        |
 | ---------------------- | --------------------------------------------------------------------------------------------------- |
@@ -221,7 +225,7 @@ After the account is saved, the system requests its setup email. A delivery fail
 
 ## 5.2 Create administrator and registrar accounts
 
-Only administrators can create staff accounts. The Administrators and Registrars screens share an administrator-only account-management interface, with the requested role fixed by the selected screen. Enter first name, optional middle name, last name, and email. The same name rules and globally unique email rule apply.
+Only administrators can create staff accounts. The Administrators, Registrars, and Teachers screens share an administrator-only account-management interface, with the requested role fixed by the selected screen. Enter first name, optional middle name, last name, and email. The same name rules and globally unique email rule apply.
 
 Staff account creation and invitation delivery are separate. The list refreshes after creation even when email fails. Setup status and access status are displayed separately: the interface's setup/Verified badge reflects `setupComplete`; Enabled/Disabled reflects the banned flag.
 
@@ -296,22 +300,22 @@ Sources: S02, S07–S16, S21–S25.
 
 Open Students, search for the person before creating another account, and check matching student number/email where available. Create the personal record or correct existing information. If the invitation fails, retain the saved student and resend later. First enrollment can proceed while the student completes setup.
 
-Open Enroll Student, choose the program, review the resolved assigned or active curriculum, and check the school year, semester, year level, and section. Review each subject and unit count. Add or remove subjects explicitly; changing the displayed term does not silently replace an already-edited list. Confirm and save. Check the separate confirmation-email outcome.
+For direct staff enrollment, open **Enroll student** and choose a program, term, section, subjects, and teachers. For an account created with **Enroll later**, review the student’s program choice under **Enrollment requests**. For the first request, assign a section. For a continuing student, review the suggested section and subjects. Use **Edit enrollment details** to adjust the default plan before saving.
 
 ## 7.2 End-of-term academic work
 
 1. Use Dashboard or Students worklist filters to find accounts with unfinished setup and enrollments awaiting grades.
 2. Obtain the student's completed account setup before grade editing/finalization.
-3. Save draft grades, review all subject outcomes and blanks, and finalize only the saved values intended for release.
+3. Ask assigned teachers to save drafts. Review all saved subject outcomes and blanks before finalizing.
 4. For failed/INC subjects, use the meeting-request action where appropriate. A sent request alone does not satisfy the failed-grade follow-up gate.
-5. Review the Enrollment requests queue after students save eligible matched/reviewable clearances and explicitly request review.
+5. Open **Clearances** after students check and save their forms and select **Send for review**.
 6. Inspect the original image and saved findings. Identity-review cases require explicit confirmation of both name and number. Verify valid requests or reject with a useful reason.
 7. After the actual meeting, mark follow-up completed. This records staff confirmation; the system does not perform or schedule the meeting.
-8. Use Next term worklist and the enrollment editor to create new enrollment records for eligible students.
+8. Open **Enrollment requests** after students choose a program. Review or edit the enrollment details and confirm the term.
 
 ## 7.3 Cases requiring administrator involvement
 
-Registrars cannot edit historical grades, reopen finalized grades, manage staff accounts, publish curricula, or configure email, clearance forms, or storage. A valid current record can still be blocked by incomplete setup, finalized grades, dropped/voided status, a stale revision, or an active meeting-send claim. Those conditions should be resolved at their responsible workflow instead of bypassed.
+Administrators handle finalized-grade reopening, curriculum publication, staff accounts, and system configuration. Academic actions still require eligible setup, enrollment state, and current revisions.
 
 Masterlist and report filters use the selected term's historical enrollment assignments. Do not substitute the Students directory's current class display when preparing a past-term roster.
 
@@ -321,7 +325,7 @@ Sources: S07–S20.
 
 ## 8.1 Setup and current enrollment
 
-Contact staff to create the account and supply personal details. Follow the invitation to choose a password. Students cannot self-register or create their own first enrollment. After staff saves an enrollment, Dashboard and Enrollment show the current term, subjects, units, and released outcomes. An account without a current enrollment shows the appropriate message and needs staff assistance.
+Follow the staff invitation to choose a password and complete setup. From **Enrollment**, choose a program and select **Request enrollment** if you have no current enrollment. The Registrar confirms your section and subjects. After approval, Dashboard and Enrollment show the current term.
 
 The Enrollment page now returns and displays only the explicit current enrollment. Historical filters and history browsing were removed from that page. Past records remain in the database for staff history and reports; the student dashboard still uses own historical records for unresolved-meeting and dropped-history notices. Some older dashboard link labels mention history, but the destination is current-only.
 
@@ -337,13 +341,13 @@ The current enrollment card offers an eligible Certificate of Registration. The 
 
 ## 8.3 Clearance upload and explicit request
 
-After current grades are finalized, open clearance in Enrollment. Choose a clear JPEG, PNG, or WebP photo/scan of the correct current-term form, at most 10 MiB. Production clearance does not accept PDF. Inspect the suggested outline; use enhanced detection or adjust/draw corners manually as needed.
+After current grades are finalized, open **Enrollment** and select **Download clearance** when available. The JPEG fills your student number, semester, and school year from the enrollment. Complete the form and office requirements. In online mode upload a JPEG, PNG, or WebP up to 10 MiB, then confirm the form outline.
 
 With automation enabled, Check and save clearance runs authoritative template and office checks. Personal verification, when enabled, adds both-field writing-presence checks and selected-provider transcription/comparison. Local failures or identity mismatch do not save new evidence. Eligible matched/reviewable identity, or explicitly disabled personal checks, can produce a ready submission. With automation disabled, submit paper clearance to the Registrar instead; the online upload/request commands reject attempts.
 
-Ready is not yet a staff request. Explicitly request enrollment review. Near the final curriculum term, any staff-requested academic documents must at least be uploaded first. An identity-review clearance remains reviewable; staff must confirm both fields against the original before verification. A missing required cloud key or provider failure does not silently approve an image or create an outage fallback submission. An authorized administrator can deliberately change policy; a failed request cannot change it automatically.
+After a successful **Check and save clearance**, select **Send for review**. A reviewable identity still requires staff confirmation against the original. The clearance review appears under **Clearances**.
 
-Rejection displays a reason and requires a corrected eligible upload and another request. Verification completes current clearance; staff separately creates the next enrollment after all applicable grade, meeting, document, curriculum, term, and subject-prerequisite checks.
+If staff requests a replacement, correct the stated issue and send the new form for review. After verification, choose a program and select **Request enrollment**. Upload any required academic documents when the application asks. Staff reviews the program request under **Enrollment requests**.
 
 ## 8.4 Required academic documents
 
@@ -373,7 +377,7 @@ Deleting a program is blocked while any curriculum references it. Inactivation i
 
 ## 9.2 Subject catalog and curriculum-owned prerequisites
 
-A subject stores a unique code, name, optional description, and active status. Units and prerequisites belong to curriculum versions, not the global catalog. Administrators maintain catalog details; registrars can view them. The subject dialog has no prerequisite selector, and subject create/update APIs reject the old prerequisite field rather than changing academic rules globally.
+A subject stores a unique code, name, optional description, active status, and optional display year level and semester. Curriculum placements determine when the subject is taken, its units, prerequisite rules, and assigned teacher. Administrators maintain catalog details and registrars can view them.
 
 The same stable subject can therefore have different prerequisites in different programs or revisions. Renaming its catalog code/name does not change any curriculum's prerequisite IDs or rewrite published subject snapshots. Catalog inactivation alone does not categorically reject selection during enrollment.
 
@@ -385,7 +389,7 @@ Deleting a subject is blocked while it is a configured prerequisite or is refere
 
 1. An administrator opens New Curriculum and chooses its program and a name of at least two characters.
 2. Set positive integer year-level and semester counts. Defaults are four years and two semesters.
-3. Add subjects and assign each to a year level, semester, and positive whole-number units. In each row, use Add prerequisite to select subjects already placed in earlier terms of this draft. Multiple selected prerequisites are all required; remove a selection with its chip control.
+3. Place each subject in a year level and semester, then enter positive whole-number units and select an assigned teacher. Search teachers by name or email. Use **Add prerequisite** to select subjects already placed in earlier terms of this draft.
 4. A subject may appear only once across the entire curriculum. It cannot be duplicated in another term of the same plan.
 5. Every placement must fit the curriculum's declared bounds. Every prerequisite must be included in this same curriculum and placed in an earlier year, or an earlier semester within the same year. Duplicate/self links are rejected. Strictly earlier placement makes direct and indirect cycles impossible.
 6. Save the draft. Client and server validate its full subject/prerequisite selection. An empty draft is permitted, but cannot be activated without at least one subject. Invalid prerequisite relationships reject the save without partial placement or rule changes.
@@ -439,8 +443,8 @@ First enrollment and transfers to another program need an active program with a 
 | Program               | Loads allowed curriculum; changed draft requires discard confirmation.                                       |
 | School-year start     | Positive integer; identifies the first year of the displayed year pair.                                      |
 | Year level / semester | Positive integers within selected curriculum limits. Initial defaults are clamped to those limits.           |
-| Section               | Required trimmed text; enrollment can store custom sections. Some student-directory filters expose only A–D. |
-| Subject row           | Select a catalog subject; duplicate subject IDs forbidden.                                                   |
+| Section | Required text. A section holds up to 50 students in the same program, school year, semester, and year level. Staff can see seats filled before saving. |
+| Subject row | Select a catalog subject and verify the assigned teacher. Curriculum rows provide a default teacher. Each subject can appear once. |
 | Units                 | Finite positive number; enrollment units can be fractional.                                                  |
 | Remove row            | Removes from local draft before save.                                                                        |
 | Use term subjects     | Explicitly replaces draft with selected term's plan subjects; confirms replacement if draft changed.         |
@@ -496,10 +500,10 @@ Grades must be finite numeric values from 1 through 5, or null. Numeric display 
 
 ## 11.2 Permission and edit procedure
 
-Grade editing and finalization require completed student account setup, an enrollment that is neither dropped nor voided, and unfinalized grades. Administrators may act on current or historical records. Registrars may act on the current record only.
+Assigned teachers can edit their own subject grades on the current active enrollment before finalization. Administrator and registrar review the saved values for release. Administrators can finalize eligible historical records, and registrars can finalize eligible current records. Account setup and enrollment state checks apply.
 
-1. Open the student's enrollment details and inspect current/historical status and lock explanations.
-2. Choose Edit Grades. This creates a local draft rather than changing the database immediately.
+1. An assigned teacher opens the current student grade screen and reviews the subjects assigned to them.
+2. Choose **Edit grades** to enter or update draft values.
 3. Enter grades or leave null values. Review subject IDs/names to ensure results attach to the correct attempt.
 4. Save the changed rows. Cancel restores the saved values, with discard confirmation when necessary.
 5. The server checks every subject row belongs to this enrollment, rejects duplicate row IDs, validates values, and compares each original grade with the database.
@@ -591,7 +595,7 @@ Sources: S12–S15, S22, S31–S33.
 
 Online upload/request requires automated verification to be enabled. Only the student uploads their own current enrollment's clearance. Server checks require completed setup, finalized grades, current ownership, and status neither dropped nor voided. Verified records are locked. Current complete requested submissions cannot be replaced while waiting; obsolete unverified reports can be replaced to obtain the current checks.
 
-The form's semester/school year must match the current enrollment, not the coming term. Choose a nonempty JPEG/PNG/WebP up to 10 MiB and inspect the four corners. The browser sends original bytes, enrollment ID/revision, template revision, and normalized corners. Browser findings or entered identity are not trusted approval input.
+Select **Download clearance** to fill the student number, semester, and school year from the student’s current enrollment. This requires configured locations for all three fields. Complete the form before uploading a JPEG, PNG, or WebP up to 10 MiB and confirming its outline. The server checks the uploaded term against the current enrollment.
 
 ## 13.2 Authoritative analysis sequence
 
@@ -673,7 +677,7 @@ One shared recognition request runs per process, with a 60-second timeout. Missi
 
 Current reports require office-check version 2 and identity-check version 1. With personal checks enabled they also require writing-presence evidence and a structured identity result; explicitly disabled identity with identityVerificationEnabled=false is the alternative current format. `clearanceCanSubmit` requires local passes plus disabled identity or matched/reviewable identity with both writing checks passed. `clearancePassed` additionally excludes identity review/warnings, while accepting the explicit disabled-policy path; that helper name is not proof identity was checked. Save/request uses requestability. `clearanceNeedsIdentityReview` identifies requestable evidence needing explicit staff confirmation.
 
-Needs review is a report/UI condition, not an added database submission status. Such an upload is still saved as ready, can become requested, and remains blocked from enrollment progression until staff verifies it. Old unverified incomplete reports need reupload; existing verified approvals remain valid.
+Needs review is a report/UI condition, not an added database submission status. Such an upload is still saved as ready, can become requested, and can proceed to a program request after staff verifies it. Old unverified incomplete reports need reupload; existing verified approvals remain valid.
 
 ![Flowchart 18. When personal verification is enabled, review requires explicit staff confirmation and mismatches stay blocked. Disabled personal checks remain an explicit report path.](system-guide-assets/33-identity-review.png)
 
@@ -683,9 +687,9 @@ Eligible images are stored under unique student-clearance Garage keys. The row r
 
 After analysis/object upload, the immediate save transaction rechecks enrollment/template/submission state and also that the student's name/number did not change during analysis. A conflict rejects stale evidence. Safe staging cleanup and best-effort old-object deletion remain separate from database commit.
 
-Explicit student request requires own eligible current enrollment, ready requestable report, current template revision, no verified flag, and any applicable required-document upload gate. Requested/rejected academic-document copies block that near-final-term request; uploaded/verified copies satisfy it. This does not prevent analyzing/saving the clearance image itself.
+Selecting **Send for review** requires the student’s current eligible enrollment, a requestable report, the current template revision, and pending clearance.
 
-With automation enabled, the staff Enrollment requests queue lists requested/verified current submissions. With automation disabled, this online queue is empty; staff uses the enrollment paper-verification action. Staff opens the original image and findings. Verification requires exact requested ID, request timestamp, requestable saved report, enrollment revision/current/finalized/lifecycle checks. If identity needs review, `identityConfirmed=true` is mandatory. The UI requires staff to check the original and confirm both name and number against the student record.
+The **Clearances** table lists review submissions. Search by name, student number, or email. Filters include program, curriculum, school year, semester, year level, and section. Staff opens the original and verifies or requests a replacement. Reviewable identity requires explicit confirmation against the original.
 
 Successful verification stores verified status, reviewer ID/name/time, retains the original automated report, and updates enrollment clearance/status/revision. The review acknowledgment is enforced in that transaction; there is no separate persisted identity-confirmation column or dedicated identity-audit event. Retained report plus reviewer metadata show that staff accepted reviewable evidence.
 
@@ -756,6 +760,8 @@ If an uploaded clearance submission exists for the current enrollment, enrollmen
 8. The server requires a later school-year/semester tuple for ordinary progression and rechecks all eligibility at save.
 
 For a two-semester plan: year 1, semester 1, SY 2026–2027 defaults next to year 1, semester 2, same SY. After semester 2, defaults become year 2, semester 1, SY 2027–2028. The school-year start is not recalculated from today's date for that ordinary rollover.
+
+Open **Enrollment requests** to search by student name, number, or email and filter by program, curriculum, school year, semester, year level, or section. The first request needs a section. A same-program continuing request starts with the prior section and applicable assigned curriculum. Use **Edit enrollment details** when placement, subjects, units, or teachers need review. Confirmation saves the enrollment, records an in-app notice, and attempts email delivery.
 
 ![Flowchart 22. Ordinary next-term readiness and rollover. Program changes still calculate rollover using the previous curriculum's semester count.](system-guide-assets/14-next-term.png)
 
@@ -831,7 +837,7 @@ Deleting the acting staff account does not delete student academic records. Null
 
 Admin/registrar may drop the current enrollment only while status is enrolled. A finalized but not completed enrollment can still be dropped. A completed or historical record does not expose the same drop path.
 
-After confirmation, the server checks revision and any active meeting-send claim, invalidates clearance, sets status dropped and `droppedAt`, increments revision, and records the notification. It keeps current pointer, subjects, grades, and historical evidence; email follows after commit.
+Choose a required reason category and add optional staff notes when dropping. The system records the reason, notes, and drop timestamp, invalidates clearance, and retains academic history. It saves a notification and attempts the drop email.
 
 Enroll again restores the same school year, semester, year, program, section, selected subjects, and custom units as defaults. For the same program it uses the original published curriculum even if archived/replaced; the program generally must still be active. This path bypasses the prior completion/meeting gate and permits the same term, but not an earlier term.
 
@@ -879,11 +885,11 @@ Administrators/registrars choose school year, semester, program, optional year l
 
 Masterlist includes enrolled/completed records only. Dropped and voided attempts are excluded. A selected historical term uses that enrollment's program/year/section, independently of the student's current pointer. Names/email come from the current user record, so later personal-name corrections can appear in historical-term output.
 
-Rows sort by surname, given name, middle name, then student number. The table starts with 50 rows and loads more using an intersection observer, with Load more/Retry fallback controls. Rows are deduplicated by identity and obsolete requests are canceled when the table scope is torn down.
+The table places program, year level, and section before the student name. Rows sort by surname, given name, middle name, then student number. The table starts with 50 rows and loads more using an intersection observer, with Load more/Retry fallback controls. Rows are deduplicated by identity and obsolete requests are canceled when the table scope is torn down.
 
 ## 17.2 Masterlist CSV
 
-Export checks staff permissions again and exports all matching rows, not the loaded batches. It includes a title line such as `BSIS 2A ENROLLEES - SEMESTER 1 SY 2026-2027`, a blank line, and these columns: No., Student ID, Surname, Given Name, Middle Name. It is not an export of every visible contact/class column.
+Masterlist export checks staff permissions and exports the full filtered roster. The CSV includes program, year level, and section before the student name fields.
 
 Filename uses `masterlist-{start}-{end}-semester-{n}.csv`. Export is disabled while filters are pending/failed to avoid downloading the wrong scope. JSON and CSV responses are private/no-store.
 
@@ -895,11 +901,11 @@ All report/filter-option queries exclude voided enrollments. Defaults use the la
 
 | Report                     | Contents and interpretation                                                                                                                                                              |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Enrollment summary         | Groups program/year/section. Shows enrolled, completed, dropped, enrollment-record totals, and distinct students. Includes dropped attempts. Record counts and person counts can differ. |
-| Grade report               | One subject attempt per row: student, class, code/name, units, grade, outcome, release state. Excludes dropped. Draft outcome remains Pending; finalized null is INC.                    |
+| Enrollment summary         | Groups program/year/section. Shows enrolled, completed, dropped, enrollment-record totals, and distinct students. Includes dropped attempts. Includes a total row beneath the program and section rows. |
+| Grade report               | One subject attempt per row: student, class, code/name, units, grade, outcome, release state. Excludes dropped. Draft grades display Pending and finalized blank grades display INC. Historical Dropped and Withdrawn subjects retain their recorded result.                    |
 | Students needing attention | Student/class plus failure/INC counts, follow-up state, and reasons. Includes unfinalized grades, failures, INC, pending follow-up, or unverified clearance. Excludes dropped.           |
 | Enrollment completion      | Finalization, clearance, follow-up, and next-term state. Historical records are labeled Historical enrollment instead of being presented as current readiness.                           |
-| Dropped enrollments        | Dropped attempts with dropped timestamp or Not recorded and current/historical indicator.                                                                                                |
+| Dropped enrollments        | Dropped attempts with timestamp, reason category, optional staff notes, and current or historical placement.                                                                                                |
 
 Follow-up labels are Completed when completed timestamp exists; otherwise Requested/Not requested for finalized concerns, or Not required without concerns. Only failed grades make completed follow-up a mandatory next-term gate. INC alone can still appear as a follow-up concern.
 
@@ -975,7 +981,7 @@ After those suppression rules, the first matching condition below wins. Priority
 | 2. Submission requested with current check version | Enrollment request sent. Wait for staff review; no replacement upload while the current complete request is pending. |
 | 3. No saved definition, or personal checks enabled with missing identity regions | Clearance upload is not available yet. Contact the Registrar about configuration. |
 | 4. Ready, requestable report requiring identity review | Identity review needed. Send the request for human identity review. |
-| 5. Other ready, requestable report | Your clearance is ready. Explicitly request enrollment review. |
+| 5. Other ready, requestable report | Your clearance is ready. Select Send for review. |
 | 6. Any other existing submission | Upload your clearance again. Open feedback and resolve rejection, invalidation or obsolete evidence. |
 | 7. No submission | Upload your clearance for next enrollment. Save eligible evidence, then explicitly request review. |
 
@@ -999,7 +1005,7 @@ The server reads the enrollment and subject snapshots consistently within a tran
 
 ## 19.2 PDF contents
 
-The Letter-size PDF identifies Bulacan Polytechnic College, Malolos Campus, school year/semester, student number/name, course-year-section, program, sex, birth date, address, email, contact number, enrollment status, and campus. It lists subject code, title, units, and total units, plus the implemented funding notice, Manila generation timestamp, and page counts.
+The COR displays a unique serial beginning with `COR-` near the top of each page. Staff can mark the printed certificate wherever appropriate. The Letter-size PDF identifies Bulacan Polytechnic College, Malolos Campus, school year/semester, student number/name, course-year-section, program, sex, birth date, address, email, contact number, enrollment status, and campus. It lists subject code, title, units, and total units, plus the implemented funding notice, Manila generation timestamp, and page counts.
 
 Long values wrap and paginate; table headings repeat as needed. The attachment filename follows `COR-{studentId}-{schoolYearStart}-semester-{semester}.pdf`. Responses are private/no-store and include no-sniff behavior. Saving the PDF locally does not change the enrollment.
 
@@ -1053,7 +1059,7 @@ Configured placement capacity does not add physical disk, expand a filesystem, o
 
 ## 20.5 Diagnostic personal-file area
 
-`/test/files` is a separate authenticated test page for all three account roles. Each user lists/uploads/downloads only their own `test-files/{encodedUserId}/{uuid}/{safeName}` objects, up to 10 MiB each. Repeated filenames do not overwrite old uploads. Listing uses up to 100 entries with continuation tokens.
+`/test/files` is a separate authenticated test page for authenticated accounts. Each user lists/uploads/downloads only their own `test-files/{encodedUserId}/{uuid}/{safeName}` objects, up to 10 MiB each. Repeated filenames do not overwrite old uploads. Listing uses up to 100 entries with continuation tokens.
 
 Download checks the user's exact prefix and rejects traversal. This page is not integrated with production clearance review and has no administrator-style delete control. Missing storage configuration shows a setup message rather than exposing credentials.
 
@@ -1130,7 +1136,7 @@ Docker Compose mounts `./data` into `/app/data` and declares restart behavior. T
 
 ## 21.6 Seed behavior and sample data
 
-The seed process checks singleton `seeded` and skips when already true. It creates/reuses sample programs BSIS, ACT, and DHRMT, 49 sample subjects, and three sample published curricula named 2026 Sample Curriculum. BSIS has 32 subject placements, ACT 23, and DHRMT 22. Demonstration prerequisite links are stored separately for each newly created curriculum; shared catalog subjects do not imply shared mutable rules. Every sample prerequisite is placed in an earlier term. Samples are not official institutional requirements. The seed does not currently create sample student accounts or enrollments, and reruns do not overwrite existing curriculum rules or selections.
+Seed startup checks the singleton seed flag and runs pending initialization. The administrator can be seeded by itself. Set both `INITIAL_TEACHER_EMAIL` and `INITIAL_TEACHER_PASSWORD` to seed a teacher and the sample published curricula. Set both `INITIAL_STUDENT_EMAIL` and `INITIAL_STUDENT_PASSWORD` to seed an optional test student with no enrollment. The sample catalog includes BSIS, ACT, and DHRMT. Sample curricula and prerequisites are demonstration data.
 
 Migration 0039 replaces the former global `subject_prerequisite` relation with `curriculum_prerequisite`, keyed by curriculum, dependent subject, and prerequisite subject. It copies applicable legacy links into every existing curriculum containing the dependent subject, then drops the global table. It preserves placements, enrollments, grades, and current pointers; unused global rules are no longer catalog policy. It does not infer or repair missing/late prerequisite placements. Review carried legacy rules; activation rejects invalid membership or ordering, and published changes require a revision. Fresh databases apply the migration chain before scoped sample seeding. A configured database was not reset or migrated during this documentation update.
 
@@ -1184,7 +1190,7 @@ Normalized comparison handles case, accents, punctuation, and spacing. Exact stu
 
 A prototype match means that experiment's expected image/text comparison succeeded. It does not set enrollment clearance true, create a requested submission, verify a signature, or authorize next enrollment. Production uses the shared recognition/comparison logic only when personal verification is enabled, after authentication, template, office and both-field writing-presence checks. Disabled personal checks and paper approval follow their explicit policy paths. A diagnostic result cannot bypass that pipeline or substitute fixed diagnostic crops for configured production regions.
 
-`/test/files` similarly exercises authenticated personal file storage, not clearance upload. A successful file upload there does not appear in Enrollment requests.
+`/test/files` similarly exercises authenticated personal file storage, not clearance upload. A successful file upload there does not appear in Clearances.
 
 Sources: S12–S15, S22, S28, S30.
 
@@ -1192,15 +1198,12 @@ Sources: S12–S15, S22, S28, S30.
 
 ## 23.1 New student to second-semester enrollment
 
-1. Registrar creates Maria Santos with valid personal information. The server assigns the current Manila month sequence student number and saves the account.
-2. Setup email succeeds. Maria chooses a password and completes setup. If email had failed, the saved account would remain for resend.
-3. Registrar selects BSIS, year 1, semester 1, SY 2026–2027, section A, reviews subjects, and saves. The enrollment becomes current.
-4. Registrar saves grades. Maria sees Pending until finalization.
-5. Registrar finalizes all passing grades. Maria sees the released results and can use the current-term clearance workflow.
-6. Maria uploads a properly signed current-term form. All server checks pass, so it becomes ready. Maria explicitly requests review.
-7. Registrar inspects the original image and verifies the requested submission. Status becomes completed and clearance true.
-8. Registrar opens Next term. Defaults become year 1, semester 2, same school year/program/section. Registrar reviews and saves a new enrollment.
-9. First enrollment remains history; current pointer now identifies the new record. The previous verified clearance leaves the current-request queue scope.
+1. Registrar creates Maria Santos using **Enroll later**. Maria completes account setup from her invitation.
+2. Maria chooses BSIS and requests enrollment. Registrar assigns section A and confirms the Year 1, Semester 1 placement.
+3. Assigned teachers save grades. Registrar finalizes the reviewed values, then Maria sees them.
+4. Maria downloads the clearance with the current semester and school year, completes it, and uploads it. After saving the evidence she selects **Send for review**.
+5. Registrar verifies the submission in **Clearances**. Maria chooses BSIS for the next term and selects **Request enrollment**.
+6. Registrar opens **Enrollment requests** and confirms Year 1, Semester 2. Maria keeps section A and receives an enrollment notice.
 
 ## 23.2 Failed subject at year rollover
 
@@ -1238,7 +1241,7 @@ If grades are already finalized, an administrator must reopen before academic co
 
 ## 23.5 Current limits and boundaries
 
-The current routes do not provide a separate applicant review pipeline, student self-registration, instructor grade-entry role, cashier/payment/tuition ledger, timetable/room allocation, class seat capacity, automatic retake insertion, graduation processing, or automatic next-term enrollment. Staff remains responsible for those institutional decisions or external processes.
+Staff manages registration and enrollment approval. Payment processing, timetable and room assignment, graduation, and automatic retake insertion remain outside the current workflow.
 
 Clearance does not authenticate signatures. When personal verification is enabled, production uses the selected AI provider to compare handwritten name/number with the student record; this supports staff review and does not prove document authenticity. The system stores one current submission per enrollment, not an append-only archive of every failed scan or upload replacement.
 
@@ -1303,14 +1306,14 @@ Decision stores reviewer ID, retained reviewer name, timestamp, and revision inc
 
 | Gate                             | Exact condition and required state                                                                                                                                                              |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Student clearance-review request | Current year equals current curriculum final year and current semester is at least `max(1, semesters - 1)`. Every existing requirement must be uploaded or verified. Requested/rejected blocks. |
+| Student clearance-review or program request | Current year equals current curriculum final year and current semester is at least `max(1, semesters - 1)`. Every existing requirement must be uploaded or verified. Requested/rejected blocks. |
 | Ordinary staff enrollment save   | Target year equals selected curriculum final year and target semester equals selected curriculum final semester. Every existing requirement must be verified. Uploaded alone blocks.            |
 | No request rows                  | Both document checks pass; no universal automatic all-three requirement.                                                                                                                        |
 | Enrollment correction            | Explicitly exempt from document final-term gating in editor and server correction path. Subject prerequisites still apply.                                                                      |
 
 For a two-semester plan, final-year semester 1 already activates the student request upload gate, preparing for final semester. With three semesters it starts at semester 2; with one semester it starts at semester 1. The request-creation window nevertheless stays semester 1. The gate can also apply to an eligible request while the student is already in the final semester.
 
-The upload gate checks the student's explicit clearance request, not the act of analyzing/saving the clearance image. The verification gate applies through ordinary enrollment planning, including dropped-restoration saves targeting the final term. Correction deliberately uses a different path and is exempt; do not claim that every way of changing a final-term record enforces this document condition.
+The upload gate applies when the student sends clearance for review or requests enrollment from a continuing term. Staff enrollment into the final term checks for verified copies, including when restoring a dropped enrollment. Enrollment corrections are exempt from the document gate.
 
 The editor waits for the required-document query before new final-term save. An unavailable/failed query blocks rather than assuming no requirements. It shows unverified kinds and links the staff document-review panel. Existing dashboard/report readiness still reflects its older grade/clearance/follow-up conditions and does not promise these newer document/subject gates are satisfied.
 
@@ -1334,13 +1337,13 @@ Use these as practice answers and adapt them to the institution's approved proce
 
 It coordinates account setup, term registration, grade release, clearance evidence, follow-ups, and academic-document requirements in one role-controlled portal. Its value is consistent state and visible next steps across those activities. Demonstrate a complete student journey rather than claiming a measured time saving that has not been studied.
 
-### Q02. Who uses it, and why only three roles?
+### Q02. Who uses the system?
 
-Administrators own staff access, catalogs, configuration, and exceptions; registrars operate student academic workflows; students access their current information and submit evidence. Instructor, cashier, and office approver roles are not implemented. This scope means staff enters grades and reviews signed-office evidence rather than those offices signing in separately.
+Administrators manage staff access, catalogs, and configuration. Registrars operate student enrollment and clearance workflows. Teachers enter grades for assigned subjects. Students request a program, see released grades, and submit academic evidence.
 
 ### Q03. What distinguishes administrator and registrar access?
 
-Both perform ordinary enrollment work. Administrators additionally manage staff/configuration/catalogs, handle historical grade changes, and reopen finalized records with reasons. Registrars cannot reopen finalized grades or edit historical grades. Both still obey prerequisite checks and lifecycle rules; administrator does not imply an unrestricted enrollment bypass.
+Both perform ordinary enrollment work and finalize eligible grades. Administrators also maintain catalogs and configuration, manage staff, and reopen finalized records. Teacher assignment controls draft grade entry. Prerequisite checks apply to both staff roles.
 
 ### Q04. Why is public student registration disabled?
 
@@ -1356,13 +1359,13 @@ Current student Enrollment intentionally returns only the explicit current recor
 
 ### Q07. Can students change their own personal records or enroll subjects?
 
-Profile is read-only. Authorized staff edits personal records using original-value conflict checks. Students can change security settings and upload their own requested evidence, but staff chooses and saves enrollment subjects and units. Uploading or requesting review is separate from creating an enrollment.
+Profile is read-only. Authorized staff edits personal records using original-value conflict checks. Students can change security settings and upload their own requested evidence, but staff chooses and saves enrollment subjects and units. Students choose their program in the enrollment request. Staff confirms enrollment and can change subject details.
 
 ## 25.2 Enrollment, grades, and term progression
 
 ### Q08. Can you explain the entire lifecycle briefly?
 
-Staff creates the account/student and first enrollment; student completes setup. Staff saves and finalizes grades. In online mode, the student uploads eligible clearance, explicitly requests review and staff verifies the original; in paper mode, staff confirms receipt/review and records manual approval. Failed-grade follow-up, applicable documents and curriculum prerequisites remain separate gates before staff saves a new next-term enrollment. Saved inbox events and dashboard reminders explain progress but never perform those transitions themselves.
+Staff creates the student account. The student completes setup and can request a first program when using Enroll later. Staff confirms enrollment. Teachers save grades and staff finalizes them. Students submit clearance for staff review, then choose a program for the next enrollment once clearance is verified. Staff applies the relevant academic gates before saving the new term.
 
 ### Q09. Why use an explicit current-enrollment pointer?
 
@@ -1374,7 +1377,7 @@ The command validates existing attempts, and a partial unique database index cov
 
 ### Q11. Why separate saving grades from finalizing them?
 
-Saving is a staff draft; students receive Pending rather than provisional values. Finalization compares the reviewed complete saved grade set, releases it, locks it, and creates a notification. Blank saved grades become INC. A later correction needs permitted administrator reopening rather than silent alteration of released results. Reopening preserves same-term clearance, so refinalizing can restore completed status without making the student repeat a valid approval.
+Teachers save drafts for their assigned subjects. Students see Pending until staff finalizes the reviewed grade set. Finalization releases grades, locks edits, and records a notification. Blank grades become INC. Same-term reopening keeps verified clearance available for refinalization.
 
 ### Q12. What is the difference between a failed grade and INC?
 
@@ -1678,6 +1681,43 @@ No. The standalone /test page and /test/identity endpoint return 404 in producti
 
 Sources: S01–S41. Answers should be revised when implementation or institutional policy changes.
 
+# 26. Historical enrollment and transfer credits
+
+Administrators and registrars open **Students**, then **Enrollment history**. A student's profile also links to history entry and transfer credit approval.
+
+## 26.1 Record one enrollment
+
+1. Search by original student number. Choose a matching student or create an account with an unused original number. For a new account provide first name, last name, email, birth date, sex, contact number, and address. Middle name is optional.
+2. Search for the applicable published curriculum by program name, program code, or curriculum name. Enter the recorded school year, year level, semester, section, and official record reference.
+3. **Recorded subjects** appears after curriculum selection. **Add curriculum subjects** loads the matching year level and semester with units and assigned teachers. **Fill curriculum teachers** can fill missing assignments on rows already present. Search teacher names or emails to review or change an assignment.
+4. Record the subjects actually taken. Remove subjects the student never took and add extras by catalog code. Enter official grades, including INC if applicable. Verify historical clearance or record a completed failed-grade follow-up only when supported by the source record.
+
+## 26.2 Import a CSV or paste spreadsheet rows
+
+Open **Import CSV** in Enrollment history. Download the template, upload a CSV, or paste spreadsheet cells into the grid and add rows as needed. Use one row per subject taken and repeat the same term details across that enrollment. A file can contain up to 500 pending subject rows and 256 KB.
+
+Use the **Student entry** dropdown. Choose **Student number** to enter the original number only. Choose **New student** to reveal account fields. Supply those details on one row per new student and reuse the same number across their other subjects and terms. Uploaded or pasted rows with account details open the matching fields automatically.
+
+List extra subjects using existing catalog codes. Omit subjects the student never took. Enter a numeric grade from 1.00 to 5.00 or `INC` on finalized rows. Leave grades blank for pending subjects. For an official withdrawal, enter `dropped` or `withdrawn` in **Subject result** and leave the grade blank. These results stay visible without becoming INC.
+
+A blank **Teacher email** imports the teacher as **Unrecorded**. Enter an existing teacher account email to record the assignment. The single-record form can fill teachers from the curriculum through **Add curriculum subjects**.
+
+Select **Preview rows** to review field errors, existing accounts, and new accounts. Edit an invalid cell and preview again. Ready students can import while students with errors stay editable. All rows for one student stay together. Imported rows move to the bottom. Use student profiles to send setup links for accounts created by this import.
+
+The import rechecks rows in a transaction. It records the staff member and reference, preserves earlier terms, and updates placement from the latest valid enrollment. Review repeated or uncertain imports in Enrollment History before retrying.
+
+![Flowchart 36. Enter historical subjects, preview by student, repair errors, and import ready enrollments.](system-guide-assets/36-historical-import.png)
+
+## 26.3 Approve transfer credit
+
+Choose **Approve transfer credit**. Find the student, then search for the equivalent subject by code or name. Record the school year and semester when credit was earned, the source institution, and the official reference. The student profile shows the approved credit and staff approver. An earlier approved credit can satisfy a later prerequisite. Transfer credit carries no numeric grade in the college's enrollment history.
+
+## 26.4 Examples and source references
+
+Use the [historical enrollment sample CSV](examples/historical-enrollment-import-sample.csv) to practice account matching, multiple terms, extra subjects, and withdrawal results. The [examples page](examples/README.md) lists the sample curriculum and how to repair rejected rows.
+
+Sources: `src/lib/historical-enrollment.ts`, `src/lib/server/historical-enrollment.ts`, `src/routes/user/students/history/`, `drizzle/0048_historical_enrollment.sql`, `drizzle/0049_historical_subject_results.sql`.
+
 # Appendix A. Screen and endpoint reference
 
 Dynamic braces identify a record ID placeholder. Account user IDs and student numbers are distinct identifiers.
@@ -1700,7 +1740,9 @@ Dynamic braces identify a record ID placeholder. Account user IDs and student nu
 | `/user/students/{userId}/enrollments/{enrollmentId}/edit` | Permitted staff correction editor.                                                             |
 | `/user/enrollment`                                        | Student own current enrollment only, released grades, clearance and required-document uploads. |
 | `/user/enrollment/{enrollmentId}/cor`                     | Authorized staff or owning student private COR PDF.                                            |
-| `/user/clearances`                                        | Staff Enrollment requests review queue.                                                        |
+| `/user/enrollment-requests` | Review and confirm student program requests. |
+| `/user/students/history` | Record or import historical enrollments and approve transfer credits. |
+| `/user/clearances`                                        | Staff Clearances review queue.                                                        |
 | `/user/clearance-template`                                | Authenticated supported roles fetch current reference, optional revision match.                |
 | `/user/clearance-files/{id}`                              | Staff/owner retrieve saved original clearance image.                                           |
 | `/user/document-files/{id}`                               | Staff/owner private download of a requested academic document copy.                            |
@@ -1790,6 +1832,8 @@ Dedicated catalog status commands exist even where the current interface saves a
 | `curriculum_subject`   | Unique subject in a curriculum, placement, units, published name/code snapshots.                                                                                                            |
 | `enrollment`           | Student/curriculum, section/year/semester/school-year, status, finalization/clearance, meeting/follow-up/drop times, revision.                                                              |
 | `enrollment_subject`   | Unique subject per enrollment, source curriculum/extra, optional placement link, grade, name/code/units snapshot, staff/time.                                                               |
+| `enrollment_request` | Student program, proposed placement, source enrollment, decision state, and result enrollment. |
+| `transfer_credit` | Approved subject equivalency, originating term, institution, reference, and approver. |
 | `enrollment_audit`     | Corrected/voided/reopened event, actor ID/name, reason, before/after JSON snapshots, timestamp.                                                                                             |
 | `clearance_template`   | Singleton 1; revision/object metadata, optional saved definition, uploader/time.                                                                                                            |
 | `clearance_submission` | Unique enrollment; file/template/definition/corners/report snapshot including writing presence and identity result, request/reviewer/rejection state. Review need is not a separate status. |

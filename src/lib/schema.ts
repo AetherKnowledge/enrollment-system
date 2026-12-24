@@ -13,11 +13,11 @@ import {
 } from 'drizzle-orm/sqlite-core';
 import { createSelectSchema, createUpdateSchema } from 'drizzle-zod';
 import z from 'zod';
-import { EmailApiType, notificationEventTypes } from './email';
+import type { Corners } from './clearance/clearance';
 import type { TemplateDefinition } from './clearance/definition';
 import type { ClearanceReport } from './clearance/report';
-import type { Corners } from './clearance/clearance';
-import type { DropReason } from './enrollment-grades';
+import { EmailApiType, notificationEventTypes } from './email';
+import type { DropReason, SubjectResult } from './enrollment-grades';
 
 const uuid = () =>
 	text('id')
@@ -247,7 +247,42 @@ export const studentDataRelations = relations(studentData, ({ one, many }) => ({
 		references: [enrollment.id],
 		relationName: 'currentEnrollment'
 	}),
-	enrollments: many(enrollment, { relationName: 'studentEnrollments' })
+	enrollments: many(enrollment, { relationName: 'studentEnrollments' }),
+	transferCredits: many(transferCredit)
+}));
+
+export const transferCredit = sqliteTable(
+	'transfer_credit',
+	{
+		id: uuid(),
+		studentUserId: text('student_user_id')
+			.notNull()
+			.references(() => studentData.userId, { onDelete: 'restrict' }),
+		subjectId: text('subject_id')
+			.notNull()
+			.references(() => subject.id, { onDelete: 'restrict' }),
+		schoolYearStart: integer('school_year_start').notNull(),
+		semester: integer('semester').notNull(),
+		source: text('source').notNull(),
+		reference: text('reference').notNull(),
+		approvedBy: text('approved_by').references(() => user.id, { onDelete: 'set null' }),
+		approverName: text('approver_name').notNull(),
+		approvedAt: integer('approved_at', { mode: 'timestamp_ms' }).notNull()
+	},
+	(table) => [
+		uniqueIndex('transfer_credit_student_subject_unique').on(table.studentUserId, table.subjectId)
+	]
+);
+
+export const transferCreditRelations = relations(transferCredit, ({ one }) => ({
+	student: one(studentData, {
+		fields: [transferCredit.studentUserId],
+		references: [studentData.userId]
+	}),
+	subject: one(subject, {
+		fields: [transferCredit.subjectId],
+		references: [subject.id]
+	})
 }));
 
 export const enrollment = sqliteTable(
@@ -449,7 +484,7 @@ export const enrollmentAudit = sqliteTable(
 			.references(() => enrollment.id, { onDelete: 'restrict' }),
 		actorId: text('actor_id').references(() => user.id, { onDelete: 'set null' }),
 		actorName: text('actor_name').notNull(),
-		action: text('action', { enum: ['corrected', 'voided', 'reopened'] }).notNull(),
+		action: text('action', { enum: ['corrected', 'voided', 'reopened', 'imported'] }).notNull(),
 		reason: text('reason').notNull(),
 		before: text('before', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
 		after: text('after', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
@@ -475,9 +510,7 @@ export const enrollmentSubject = sqliteTable(
 		subjectId: text('subject_id')
 			.notNull()
 			.references(() => subject.id, { onDelete: 'restrict' }),
-		teacherId: text('teacher_id')
-			.notNull()
-			.references(() => user.id, { onDelete: 'restrict' }),
+		teacherId: text('teacher_id').references(() => user.id, { onDelete: 'restrict' }),
 		source: text('source', {
 			enum: [SubjectSource.CURRICULUM, SubjectSource.EXTRA]
 		}).notNull(),
@@ -490,6 +523,7 @@ export const enrollmentSubject = sqliteTable(
 
 		// Null means no grade until finalized, then INC (Incomplete).
 		grade: real('grade'),
+		result: text('result').$type<SubjectResult>(),
 
 		// Historical values for this specific subject attempt.
 		subjectCode: text('subject_code').notNull(),
@@ -511,6 +545,10 @@ export const enrollmentSubject = sqliteTable(
 			sql`${table.grade} IS NULL OR ${table.grade} BETWEEN 1 AND 5`
 		),
 		check('enrollment_subject_source_valid', sql`${table.source} IN ('curriculum', 'extra')`),
+		check(
+			'enrollment_subject_result_valid',
+			sql`${table.result} IS NULL OR (${table.result} IN ('dropped', 'withdrawn') AND ${table.grade} IS NULL)`
+		),
 		check(
 			'enrollment_subject_curriculum_source',
 			sql`${table.source} != 'curriculum' OR ${table.curriculumSubjectId} IS NOT NULL`

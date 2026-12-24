@@ -194,10 +194,13 @@ export function correctStudentEnrollment(
 			);
 			const selected = new Set(subjects.map((entry) => entry.subjectId));
 			const removed = before.subjects.filter((entry) => !selected.has(entry.subjectId));
-			if (removed.some((entry) => entry.grade !== null) && !data.confirmGradedSubjectRemoval)
+			if (
+				removed.some((entry) => entry.grade !== null || entry.result) &&
+				!data.confirmGradedSubjectRemoval
+			)
 				error(
 					409,
-					'Confirm removal of subjects with saved grades. Their previous grades will remain in the audit history.'
+					'Confirm removal of subjects with recorded grades or results. Their previous records will remain in the audit history.'
 				);
 			for (const entry of removed)
 				tx.delete(enrollmentSubject).where(eq(enrollmentSubject.id, entry.id)).run();

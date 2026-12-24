@@ -44,9 +44,11 @@ export type EditableStudentInformation = StudentInformationSnapshot & {
 	studentId: string;
 };
 
+export const studentIdSchema = z.string().trim().min(1, 'Student ID is required').max(100);
+
 export const updateStudentSchema = studentInformationSchema.extend({
 	userId: z.string().min(1),
-	studentId: z.string().trim().min(1, 'Student ID is required').max(100).optional(),
+	studentId: studentIdSchema.optional(),
 	original: studentInformationSnapshotSchema
 });
 

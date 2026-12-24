@@ -137,6 +137,14 @@ test('curriculum pages save complete drafts, retain row IDs, and keep registrars
 		await selectCatalog('Program', 'BSIS');
 		await page.getByRole('button', { name: 'Add subject', exact: true }).click();
 		await selectCatalog('Subject 1', 'IS101');
+		const teacher = page.getByRole('button', { name: 'Default teacher for subject 1' });
+		await teacher.click();
+		const teacherSearch = page.getByRole('searchbox', { name: 'Search teachers' });
+		await teacherSearch.fill('missing teacher');
+		await expect(page.getByText('No matches found.').filter({ visible: true })).toBeVisible();
+		await teacherSearch.fill('example.invalid');
+		await teacherSearch.press('Enter');
+		await expect(teacher).toContainText('Fixture Teacher');
 		await page.getByRole('button', { name: 'Subject 1', exact: true }).click();
 		const subjectSearch = page.getByRole('searchbox', { name: 'Search subjects' });
 		await subjectSearch.fill('programming');

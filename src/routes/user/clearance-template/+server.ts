@@ -25,7 +25,12 @@ export const GET: RequestHandler = async ({ locals, request }) => {
 				['dropped', 'voided'].includes(enrollment.status)
 			)
 				error(409, 'Clearance requires the current, active enrollment with finalized grades.');
-			return await downloadStudentClearanceForm(student.studentId, revision, request.signal);
+			return await downloadStudentClearanceForm(
+				student.studentId,
+				enrollment,
+				revision,
+				request.signal
+			);
 		}
 		return await getClearanceTemplateImage(request.signal, revision);
 	} catch (caught) {

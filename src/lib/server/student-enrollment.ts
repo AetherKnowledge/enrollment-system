@@ -87,7 +87,8 @@ export async function getStudentEnrollmentHistory(userId: string) {
 							subjectName: true,
 							source: true,
 							units: true,
-							grade: true
+							grade: true,
+							result: true
 						},
 						with: { teacher: { columns: { name: true } } },
 						orderBy: (entry, { asc }) => [asc(entry.subjectCode), asc(entry.id)]

@@ -22,7 +22,7 @@ import {
 } from '#lib/server/enrollment.js';
 import { error, isHttpError } from '@sveltejs/kit';
 import { getTeacherOptions } from '#lib/server/teacher-assignments.js';
-import { and, asc, eq, getTableColumns, or } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, isNull, or } from 'drizzle-orm';
 import { getStudentEnrollment } from './student-enrollment';
 import { canCorrectEnrollment } from './enrollment-corrections';
 
@@ -97,7 +97,7 @@ export function loadEnrollmentEditor({
 	const gradeConcerns = getGradeConcerns(
 		current && !correction
 			? db
-					.select({ grade: enrollmentSubject.grade })
+					.select({ grade: enrollmentSubject.grade, result: enrollmentSubject.result })
 					.from(enrollmentSubject)
 					.where(eq(enrollmentSubject.enrollmentId, current.id))
 					.all()
@@ -175,7 +175,12 @@ export function loadEnrollmentEditor({
 							? db
 									.select({ id: enrollmentSubject.subjectId, units: enrollmentSubject.units })
 									.from(enrollmentSubject)
-									.where(eq(enrollmentSubject.enrollmentId, current.id))
+									.where(
+										and(
+											eq(enrollmentSubject.enrollmentId, current.id),
+											isNull(enrollmentSubject.result)
+										)
+									)
 									.orderBy(asc(enrollmentSubject.subjectCode))
 									.all()
 							: null,

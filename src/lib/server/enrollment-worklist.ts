@@ -43,5 +43,6 @@ export const needsEnrollmentFollowUp = and(
 	isNull(enrollment.followUpCompletedAt),
 	exists(sql`(select 1 from ${enrollmentSubject}
 		where ${enrollmentSubject.enrollmentId} = ${enrollment.id}
+		and ${enrollmentSubject.result} is null
 		and (${enrollmentSubject.grade} > 3 or ${enrollmentSubject.grade} is null))`)
 )!;

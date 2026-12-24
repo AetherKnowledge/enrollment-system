@@ -2,35 +2,44 @@
 
 ## Certificate of Registration
 
-[Download the compact example COR PDF](certificate-of-registration-compact.pdf).
+Both sample PDFs use fictional data and carry **NOT VALID FOR REGISTRATION**. Find the unique `COR-` serial near the top. Registrar can mark the printed certificate anywhere.
 
-This example uses fictional student details and is clearly marked **NOT VALID FOR REGISTRATION**. Its compact layout includes birth date, sex, program name and code, enrollment information, registered subjects, total units, and the CHED UniFAST / TESDA provincial scholarship notices. Itemized fee details, grades, signatures, and seals are omitted.
+- [Sample COR PDF](certificate-of-registration.pdf)
+- [Compact sample COR PDF](certificate-of-registration-compact.pdf)
 
-Generated with the same PDF renderer used by the website. Regenerate from the repository root:
+Regenerate both with `pnpm exec tsx scripts/generate-cor-example.ts`.
 
-```sh
-pnpm exec tsx scripts/generate-cor-example.ts
-```
+## Student account import
+
+Open **Students**, then **Import students**. Use the [student account sample CSV](../../students-import-sample.csv) to practice an optional original student number and repairing rejected rows. Valid rows move to the bottom and rejected rows stay editable. Students choose a program after completing account setup.
+
+## Historical enrollment import
+
+Use the [historical enrollment sample CSV](historical-enrollment-import-sample.csv) with the demonstration BSIS **2026 Sample Curriculum**. The sample creates a fictional student and records two terms. Use the seeded curriculum from a demo database initialized with a teacher, or replace the curriculum name and subject codes with those in your test database. `GE107` is an extra subject in the first term, `GE105` has a withdrawn result, and `IS102` has an INC.
+
+1. Open **Students**, **Enrollment history**, then **Import CSV**. Upload the sample, paste from a spreadsheet, or type directly in the cells.
+2. In **Student entry**, choose **Student number** for a matching account. Choose **New student** to enter first and last names, email, birth date, sex, contact number, and address. Middle name is optional. Enter these personal details once per student and reuse the original number on the other subject rows.
+3. Use one row per subject actually taken. Omit subjects never taken, list extras by catalog code, and record actual units. For finalized grades use a number or `INC`. For `dropped` or `withdrawn`, leave grade blank. Enter the assigned teacher’s existing email when known. A blank teacher email saves **Unrecorded**.
+4. Select **Preview rows**. Correct highlighted cells and preview again. **Import ready enrollments** saves valid student groups while rejected groups stay editable. Imported rows move to the bottom.
+5. Open the student profile to inspect the recorded terms and send an account setup link if the student is new.
+
+In single-record entry, **Add curriculum subjects** loads the selected curriculum term and assigned teachers. **Fill curriculum teachers** fills missing teachers on existing matching rows.
 
 ## Clearance template and identity test
 
-The returning-student flow now runs in the system:
+1. Registrar or administrator finalizes grades on the current enrollment.
+2. Student opens **Enrollment** and selects **Download clearance**. The JPEG fills the student number, semester, and school year from the current enrollment using the saved field locations.
+3. Student completes the form and office requirements, uploads it, and confirms the form outline. **Check and save clearance** checks the term, template, and office marks. If enabled, the selected handwriting provider helps compare the name and number with the student record.
+4. Student selects **Send for review**. Registrar opens **Clearances**, reviews the original, confirms the identity if required, and verifies it or requests another upload with a reason.
+5. After verification, the student chooses a program and selects **Request enrollment**. Staff opens **Enrollment requests**, checks the proposed placement, and confirms. Required follow-up or documents still apply.
 
-1. Registrar/admin finalizes the current enrollment's grades.
-2. Student opens **Enrollment**, uploads a completed clearance, and confirms its detected outline.
-3. **Check and save clearance** validates printed text, logo/structure and required term on the server, then checks the configured office cleared checkboxes and signature/stamp spaces. Blank reference ink is excluded when measuring added marks. Checkbox alignment searches nearby printed edges, fits slanted corner positions, and deskews the interior before measuring marks. Candidate selection uses frame geometry rather than tick darkness; configured neighboring office centers bound the search. Four edges still need 80% coverage, and missing or ambiguous frames require review. Failed or uncertain evidence blocks the next step.
-4. After template and office checks pass, a writing-presence check compares both saved personal areas with the aligned blank reference. Printed glyphs, the fixed MA- prefix, long underlines and isolated specks are excluded. A field without clear added writing fails before Gemini or file storage. Only after both fields pass does the server sample the saved student-name and student-number boxes and sends only those PNG crops to Gemini 2.5 Flash. Readings are compared with the authenticated student's database record; expected values never enter the model prompt. An exact student number with no conflicting name can pass. One-digit differences, unreadable writing, or unusable transcriptions produce **Needs review** and can be saved/requested for manual identity verification when template and office checks pass. Identity mismatches still block saving; transport/provider failures return a retry error. Course, year and section are not verified.
-5. Passing template/office checks and a matching or reviewable identity save the image privately in Garage. The student separately selects **Request enrollment**.
-6. Registrar/admin opens **Enrollment requests**, reviews the original clearance and findings, then verifies it or selects **Request another upload** with a correction reason. For **Needs review**, staff must explicitly confirm the original document name and number match the student record before verifying; the server enforces this acknowledgment. The reviewer and time are saved, and the automated findings remain unchanged. The student can replace a rejected submission and request again.
-7. Verified clearance unlocks the existing **Enroll for next term** action. Required Registrar meetings for failed grades still apply; enrollment remains a staff action. The new term starts with draft grades and no inherited clearance approval.
+Before use, an administrator must save the template's permanent areas, semester/year locations, at least one office row with both its cleared checkbox and signature/stamp box, and student name/number personal-input areas. Required semester and school year come from the enrollment being cleared, read on the server. Save separate semester and school-year positions, even if both values are on one line. The template stores the positions. The student download renders the current term in those areas. Uploads support JPG/PNG/WebP up to 10 MiB and 40 megapixels. Sharp decodes and bounds images; Tesseract uses bundled English data, so server OCR needs no runtime language download. Server checks use bounded concurrency and a three-minute deadline. A busy server returns a retry message. If personal verification is enabled, configure the selected handwriting provider in Clearance settings. Provider failures prevent the upload from being saved. Existing unverified submissions without the writing-presence check must be reuploaded; previously verified staff approvals remain valid.
 
-Before use, an administrator must save the template's permanent areas, semester/year locations, at least one office row with both its cleared checkbox and signature/stamp box, and student name/number personal-input areas. Required semester and school year come from the enrollment being cleared, read on the server. The template stores their positions only; its printed term can differ. Uploads support JPG/PNG/WebP up to 10 MiB and 40 megapixels. Sharp decodes and bounds images; Tesseract uses bundled English data, so server OCR needs no runtime language download. One server check runs at a time, with a two-minute timeout; a busy server returns a retry message. Set server-only `GEMINI_API_KEY` for handwriting recognition. Gemini calls have a one-minute timeout and bounded concurrency. Provider failures never save or approve an upload. Existing unverified submissions without the writing-presence check must be reuploaded; previously verified staff approvals remain valid.
-
-Migration `0036_clearance_submission` adds the per-enrollment upload, definition/corner snapshot, server findings, request state and reviewer attribution. It leaves existing profiles, grades, enrollments and previously verified clearances intact. First enrollment and dropped-enrollment restoration retain their existing staff flows. Application rollback can leave the added table unused; do not drop it after submissions exist. Clearances are readable only by their owner or registrar/admin, through `/user/clearance-files/[id]`; object keys and storage credentials are not sent to clients. A successful upload does not itself request enrollment or verify clearance. Client-provided check results cannot satisfy the server gate.
+Migration `0036_clearance_submission` adds the per-enrollment upload, definition/corner snapshot, server findings, request state and reviewer attribution. It leaves existing profiles, grades, enrollments and previously verified clearances intact. Application rollback can leave the added table unused; do not drop it after submissions exist. Clearances are readable only by their owner or registrar/admin, through `/user/clearance-files/[id]`; object keys and storage credentials are not sent to clients. Students explicitly send saved evidence for clearance review before staff can verify it. Client-provided check results cannot satisfy the server gate.
 
 Uploads recheck enrollment/template revisions before committing and preserve existing files on failure. A request racing a replacement upload prevents replacement. Pending or verified requests cannot be overwritten. Reopening grades or dropping enrollment invalidates its submission; stale reviews and request IDs cannot approve a replacement. After requesting, later template changes do not erase the submitted evidence snapshot. Signature/stamp checking establishes mark presence only; staff review still decides clearance approval.
 
-Checkbox checking locates the printed frame near each saved box and inspects its interior, excluding the frame and isolated specks. Missing or uncertain outlines require review. Reports from the earlier whole-box checker cannot support new enrollment requests or staff verification; unreviewed students can replace those uploads and run the current checks, including previously pending requests. Existing staff approvals remain valid. Signature/stamp presence checks are unchanged.
+Checkbox checking locates the printed frame near each saved box and inspects its interior, excluding the frame and isolated specks. Missing or uncertain outlines require review. Reports from the earlier whole-box checker cannot support new clearance reviews or staff verification; unreviewed students can replace those uploads and run the current checks, including previously pending requests. Existing staff approvals remain valid. Signature/stamp presence checks are unchanged.
 
 Focused flow checks:
 

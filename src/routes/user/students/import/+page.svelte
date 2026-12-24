@@ -28,7 +28,8 @@
 		birthDate: 'Birth date',
 		sex: 'Sex',
 		contactNumber: 'Contact number',
-		address: 'Address'
+		address: 'Address',
+		studentNumber: 'Original student number'
 	};
 	let nextId = 0;
 	function newRow(values?: StudentCsvDraft['values']): ImportRow {
@@ -42,7 +43,8 @@
 				birthDate: '',
 				sex: '',
 				contactNumber: '',
-				address: ''
+				address: '',
+				studentNumber: ''
 			},
 			issues: [],
 			status: 'draft',
@@ -96,7 +98,7 @@
 			start + cells.length > STUDENT_CSV_MAX_ROWS ||
 			cells.some((values) => column + values.length > STUDENT_CSV_COLUMNS.length)
 		) {
-			error = 'Pasted cells exceed the table. Use at most 100 rows and the eight student columns.';
+			error = 'Pasted cells exceed the table. Use at most 100 rows and match the column order.';
 			return;
 		}
 		while (drafts.length < start + cells.length) rows.push(newRow());
@@ -229,7 +231,8 @@
 			class="border-t border-base-300 bg-base-200/40 px-4 py-3 text-xs leading-relaxed text-base-content/60 sm:px-5"
 		>
 			Selecting a CSV creates student accounts for valid rows. Students choose a program after
-			account setup. Correct rejected rows below. Maximum 100 students and 256 KB per import.
+			account setup. Enter original student numbers for returning students, or leave them blank to
+			generate numbers. Correct rejected rows below. Maximum 100 students and 256 KB per import.
 		</p>
 	</section>
 	{#if error}
@@ -274,7 +277,9 @@
 								scope="col"
 								class={field === 'email' || field === 'address' ? 'min-w-56 py-4' : 'min-w-40 py-4'}
 							>
-								{labels[field]}{field === 'middleName' ? ' (optional)' : ''}
+								{labels[field]}{field === 'middleName' || field === 'studentNumber'
+									? ' (optional)'
+									: ''}
 							</th>
 						{/each}
 						<th scope="col" class="min-w-56 py-4">Result</th>

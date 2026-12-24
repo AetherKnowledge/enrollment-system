@@ -182,7 +182,8 @@
 				Download clearance
 			</a>
 			<p class="text-sm text-base-content/65">
-				Print your form with your student number filled in. Complete the office requirements.
+				Print the form with your student number and current term filled in. Complete the office
+				requirements.
 			</p>
 		</div>
 	{/if}

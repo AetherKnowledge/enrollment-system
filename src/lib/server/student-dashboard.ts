@@ -1,5 +1,5 @@
 import type { getStudentEnrollmentHistory } from './student-enrollment';
-import { formatGrade, getGradeStatus, getGradeConcerns } from '#lib/enrollment-grades.js';
+import { formatSubjectGrade, getGradeStatus, getGradeConcerns } from '#lib/enrollment-grades.js';
 
 type EnrollmentHistory = Awaited<ReturnType<typeof getStudentEnrollmentHistory>>;
 
@@ -16,13 +16,13 @@ export function buildStudentDashboard(
 	const subjects = (current?.subjects ?? []).map((subject) => {
 		// Never expose provisional grades or derive results from them.
 		const grade = finalized ? subject.grade : null;
-		const status = getGradeStatus(grade, finalized);
+		const status = getGradeStatus(grade, finalized, subject.result);
 		return {
 			id: subject.id,
 			code: subject.subjectCode,
 			name: subject.subjectName,
 			units: subject.units,
-			grade: formatGrade(grade, finalized ? 'INC' : 'Pending'),
+			grade: formatSubjectGrade({ grade, result: subject.result }, finalized ? 'INC' : 'Pending'),
 			status
 		};
 	});

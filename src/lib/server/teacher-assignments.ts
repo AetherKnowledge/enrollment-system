@@ -1,7 +1,7 @@
 import { Role } from '#lib/Roles.js';
 import { enrollment, enrollmentSubject, studentData, user } from '#lib/schema.js';
 import { error } from '@sveltejs/kit';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { db, Transaction } from './db/index';
 
 export function currentTeacherAssignments(database: typeof db | Transaction, teacherId: string) {
@@ -30,7 +30,13 @@ export function currentTeacherAssignments(database: typeof db | Transaction, tea
 				eq(studentData.currentEnrollmentId, enrollment.id)
 			)
 		)
-		.where(and(eq(enrollmentSubject.teacherId, teacherId), eq(enrollment.status, 'enrolled')))
+		.where(
+			and(
+				eq(enrollmentSubject.teacherId, teacherId),
+				eq(enrollment.status, 'enrolled'),
+				isNull(enrollmentSubject.result)
+			)
+		)
 		.as('current_teacher_assignments');
 }
 

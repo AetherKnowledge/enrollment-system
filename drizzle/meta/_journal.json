@@ -337,6 +337,20 @@
       "when": 1797837606555,
       "tag": "0047_student_program_enrollment_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1797855042829,
+      "tag": "0048_historical_enrollment",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1798077814366,
+      "tag": "0049_historical_subject_results",
+      "breakpoints": true
     }
   ]
 }

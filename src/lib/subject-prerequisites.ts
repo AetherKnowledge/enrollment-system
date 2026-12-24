@@ -12,6 +12,7 @@ export type PrerequisiteAttempt = EnrollmentTerm & {
 	grade: number | null;
 	finalizedGrades: boolean;
 };
+export type PrerequisiteCredit = EnrollmentTerm & { subjectId: string };
 
 export type CurriculumPrerequisiteEntry = {
 	subjectId: string;
@@ -44,7 +45,7 @@ export function getCurriculumPrerequisiteError(
 	return null;
 }
 
-function compareTerm(first: EnrollmentTerm, second: EnrollmentTerm) {
+export function compareTerm(first: EnrollmentTerm, second: EnrollmentTerm) {
 	return first.schoolYearStart - second.schoolYearStart || first.semester - second.semester;
 }
 
@@ -52,8 +53,12 @@ function compareTerm(first: EnrollmentTerm, second: EnrollmentTerm) {
 export function getMissingPrerequisites(
 	requirements: PrerequisiteRequirement[],
 	attempts: PrerequisiteAttempt[],
-	term: EnrollmentTerm
+	term: EnrollmentTerm,
+	credits: PrerequisiteCredit[] = []
 ) {
+	const credited = new Set(
+		credits.filter((credit) => compareTerm(credit, term) < 0).map((credit) => credit.subjectId)
+	);
 	const latest = new Map<string, PrerequisiteAttempt>();
 	for (const attempt of attempts) {
 		if (compareTerm(attempt, term) >= 0) continue;
@@ -61,6 +66,7 @@ export function getMissingPrerequisites(
 		if (!previous || compareTerm(attempt, previous) > 0) latest.set(attempt.subjectId, attempt);
 	}
 	return requirements.flatMap((requirement) => {
+		if (credited.has(requirement.prerequisiteId)) return [];
 		const attempt = latest.get(requirement.prerequisiteId);
 		const status = attempt
 			? getGradeStatus(attempt.grade, attempt.finalizedGrades)

@@ -15,6 +15,7 @@ import {
 	program,
 	studentData,
 	subject,
+	transferCredit,
 	curriculumPrerequisite,
 	SubjectSource
 } from '#lib/schema.js';
@@ -49,6 +50,16 @@ export function getEnrollmentPrerequisites(
 	excludedEnrollmentId?: string
 ) {
 	return {
+		credits: database
+			.select({
+				subjectId: transferCredit.subjectId,
+				schoolYearStart: transferCredit.schoolYearStart,
+				semester: transferCredit.semester
+			})
+			.from(transferCredit)
+			.innerJoin(studentData, eq(studentData.userId, transferCredit.studentUserId))
+			.where(eq(studentData.studentId, studentId))
+			.all(),
 		requirements: database
 			.select({
 				subjectId: curriculumPrerequisite.subjectId,
@@ -73,6 +84,7 @@ export function getEnrollmentPrerequisites(
 			.where(
 				and(
 					eq(enrollment.studentId, studentId),
+					isNull(enrollmentSubject.result),
 					notInArray(enrollment.status, ['dropped', 'voided']),
 					excludedEnrollmentId ? ne(enrollment.id, excludedEnrollmentId) : undefined
 				)
@@ -164,8 +176,8 @@ export function requireSectionCapacity(
 
 type EnrollmentSubjectValues = Omit<
 	typeof enrollmentSubject.$inferInsert,
-	'enrollmentId' | 'addedBy'
->;
+	'enrollmentId' | 'addedBy' | 'teacherId'
+> & { teacherId: string };
 
 export { getEnrollmentLockReason } from '#lib/enrollment-grades.js';
 
@@ -428,6 +440,7 @@ export function getOutstandingEnrollmentSubjects(
 		.where(
 			and(
 				eq(enrollment.studentId, studentId),
+				isNull(enrollmentSubject.result),
 				eq(enrollment.finalizedGrades, true),
 				notInArray(enrollment.status, ['dropped', 'voided'])
 			)
@@ -571,7 +584,7 @@ export function getEnrollmentPlan(database: typeof db | Transaction, data: Enrol
 			error(409, 'The student must send clearance for review and staff must verify it first.');
 		const concerns = getGradeConcerns(
 			database
-				.select({ grade: enrollmentSubject.grade })
+				.select({ grade: enrollmentSubject.grade, result: enrollmentSubject.result })
 				.from(enrollmentSubject)
 				.where(eq(enrollmentSubject.enrollmentId, current.id))
 				.all(),
@@ -607,7 +620,7 @@ export function getEnrollmentSubjects(
 	selectedCurriculum: typeof curriculum.$inferSelect,
 	studentId: string,
 	excludedEnrollmentId?: string,
-	existingTeachers?: ReadonlyMap<string, string>
+	existingTeachers?: ReadonlyMap<string, string | null>
 ) {
 	if (
 		data.yearLevel > selectedCurriculum.yearLevels ||
@@ -639,7 +652,8 @@ export function getEnrollmentSubjects(
 	const missing = getMissingPrerequisites(
 		prerequisites.requirements,
 		prerequisites.attempts,
-		data
+		data,
+		prerequisites.credits
 	).filter((entry) => catalog.has(entry.subjectId));
 	if (missing.length)
 		error(

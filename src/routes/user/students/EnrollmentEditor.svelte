@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { formatGrade } from '#lib/enrollment-grades.js';
+	import { formatGrade, formatSubjectGrade } from '#lib/enrollment-grades.js';
 	import { getMissingPrerequisites } from '#lib/subject-prerequisites.js';
 	import { enrollStudent } from '#lib/actions/user.remote.js';
 	import {
@@ -93,7 +93,8 @@
 	const removedGradedSubjects = $derived(
 		(data.editing?.originalSubjects ?? []).filter(
 			(subject) =>
-				subject.grade !== null && !rows.some((row) => row.subjectId === subject.subjectId)
+				(subject.grade !== null || subject.result) &&
+				!rows.some((row) => row.subjectId === subject.subjectId)
 		)
 	);
 
@@ -122,10 +123,12 @@
 	);
 	const totalUnits = $derived(rows.reduce((sum, entry) => sum + (Number(entry.units) || 0), 0));
 	const missingPrerequisites = $derived(
-		getMissingPrerequisites(data.prerequisites.requirements, data.prerequisites.attempts, {
-			schoolYearStart: schoolYearStart ?? 0,
-			semester
-		})
+		getMissingPrerequisites(
+			data.prerequisites.requirements,
+			data.prerequisites.attempts,
+			{ schoolYearStart: schoolYearStart ?? 0, semester },
+			data.prerequisites.credits
+		)
 	);
 	const blockedSelection = $derived(
 		missingPrerequisites.filter((entry) => rows.some((row) => row.subjectId === entry.subjectId))
@@ -249,8 +252,8 @@
 			if (
 				removedGradedSubjects.length &&
 				!(await showYesNo({
-					title: 'Remove subjects with saved grades?',
-					message: `These subjects will be removed: ${removedGradedSubjects.map((subject) => `${subject.subjectCode} (grade ${formatGrade(subject.grade)})`).join(', ')}. Their grades will remain in the audit history. Matching selected subjects keep their grades.`,
+					title: 'Remove subjects with recorded results?',
+					message: `These subjects will be removed: ${removedGradedSubjects.map((subject) => `${subject.subjectCode} (${formatSubjectGrade(subject, 'No grade')})`).join(', ')}. Their results will remain in the audit history.`,
 					warning: true,
 					yesText: 'Confirm removal',
 					noText: 'Cancel'

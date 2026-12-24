@@ -136,7 +136,7 @@ export const sendEnrollmentMeetingRequest = command(enrollmentReferenceSchema, a
 				error(409, 'A meeting request is already being sent. Try again shortly.');
 			const concerns = getGradeConcerns(
 				tx
-					.select({ grade: enrollmentSubject.grade })
+					.select({ grade: enrollmentSubject.grade, result: enrollmentSubject.result })
 					.from(enrollmentSubject)
 					.where(eq(enrollmentSubject.enrollmentId, record.enrollment.id))
 					.all(),
@@ -310,6 +310,7 @@ export const updateEnrollmentGrades = command(updateGradesSchema, (data) => {
 					and(
 						eq(enrollmentSubject.enrollmentId, data.enrollmentId),
 						eq(enrollmentSubject.teacherId, teacherId),
+						isNull(enrollmentSubject.result),
 						inArray(
 							enrollmentSubject.id,
 							data.grades.map((subject) => subject.id)

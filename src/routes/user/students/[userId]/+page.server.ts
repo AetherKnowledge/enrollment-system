@@ -14,6 +14,14 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 		with: {
 			studentData: {
 				with: {
+					transferCredits: {
+						orderBy: (credit, { desc }) => [
+							desc(credit.schoolYearStart),
+							desc(credit.semester),
+							desc(credit.approvedAt)
+						],
+						with: { subject: { columns: { code: true, name: true } } }
+					},
 					enrollments: {
 						orderBy: (enrollment, { desc }) => [
 							desc(enrollment.schoolYearStart),
@@ -37,7 +45,9 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 		canDelete: canDeleteStudentAccount({
 			setupComplete: student.setupComplete,
 			currentEnrollmentId: student.studentData?.currentEnrollmentId,
-			hasEnrollment: !!student.studentData?.enrollments.length
+			hasEnrollment: !!(
+				student.studentData?.enrollments.length || student.studentData?.transferCredits.length
+			)
 		})
 	};
 };

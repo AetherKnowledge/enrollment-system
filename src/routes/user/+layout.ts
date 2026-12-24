@@ -31,6 +31,10 @@ const routeMeta: Record<string, { pageTitle?: string; pageDescription?: string }
 		pageDescription:
 			'Create student accounts for later enrollment. Setup invitations are emailed automatically.'
 	},
+	'/user/students/history': {
+		pageTitle: 'Enrollment history',
+		pageDescription: 'Record prior enrollments, import CSVs, and approve transfer credits.'
+	},
 	'/user/masterlist': {
 		pageTitle: 'STUDENT MASTERLIST',
 		pageDescription:

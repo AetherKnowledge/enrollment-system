@@ -1,0 +1,5 @@
+student_number,program_code,curriculum_name,school_year_start,semester,year_level,section,finalized_grades,clearance_verified,follow_up_completed,reference,subject_code,units,grade,teacher_email,result,first_name,middle_name,last_name,email,birth_date,sex,contact_number,address
+HISTORY-2026-001,BSIS,2026 Sample Curriculum,2026,1,1,A,yes,yes,no,Fictional grade sheet A,IS101,3,1.75,,,Marina,,Reyes,historical.sample@example.invalid,2000-02-10,female,09173456789,"Malolos, Bulacan"
+HISTORY-2026-001,BSIS,2026 Sample Curriculum,2026,1,1,A,yes,yes,no,Fictional grade sheet A,GE105,3,,,withdrawn,,,,,,,,
+HISTORY-2026-001,BSIS,2026 Sample Curriculum,2026,1,1,A,yes,yes,no,Fictional grade sheet A,GE107,3,2.00,,,,,,,,,,
+HISTORY-2026-001,BSIS,2026 Sample Curriculum,2026,2,1,A,yes,yes,no,Fictional grade sheet B,IS102,3,INC,,,,,,,,,,

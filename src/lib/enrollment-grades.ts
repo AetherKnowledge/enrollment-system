@@ -1,7 +1,17 @@
 import type { enrollment } from '#lib/schema.js';
 
+const subjectResultLabels = { dropped: 'Dropped', withdrawn: 'Withdrawn' } as const;
+export type SubjectResult = keyof typeof subjectResultLabels;
+type SubjectGrade = { grade: number | null; result?: SubjectResult | null };
+
 export function formatGrade(grade: number | null | undefined, fallback = '—'): string {
 	return grade == null ? fallback : grade.toFixed(2);
+}
+
+export function formatSubjectGrade(subject: SubjectGrade, fallback: string) {
+	return subject.result
+		? subjectResultLabels[subject.result]
+		: formatGrade(subject.grade, fallback);
 }
 
 export function getSemesterGwa(subjects: { grade: number | null; units: number }[]): number | null {
@@ -31,18 +41,24 @@ export function getEnrollmentLockReason(
 	return null;
 }
 
-export function getGradeStatus(grade: number | null, finalized: boolean) {
+export function getGradeStatus(
+	grade: number | null,
+	finalized: boolean,
+	result?: SubjectResult | null
+) {
+	if (result) return subjectResultLabels[result];
 	if (!finalized) return 'Pending';
 	if (grade === null) return 'Incomplete';
 	return grade > 3 ? 'Failed' : 'Passed';
 }
 
-export function getGradeConcerns(subjects: { grade: number | null }[], finalized: boolean) {
+export function getGradeConcerns(subjects: SubjectGrade[], finalized: boolean) {
 	return {
-		failedCount: subjects.filter((subject) => getGradeStatus(subject.grade, finalized) === 'Failed')
-			.length,
+		failedCount: subjects.filter(
+			(subject) => getGradeStatus(subject.grade, finalized, subject.result) === 'Failed'
+		).length,
 		incompleteCount: subjects.filter(
-			(subject) => getGradeStatus(subject.grade, finalized) === 'Incomplete'
+			(subject) => getGradeStatus(subject.grade, finalized, subject.result) === 'Incomplete'
 		).length
 	};
 }

@@ -14,6 +14,7 @@
 	import {
 		dropReasonLabels,
 		formatGrade,
+		formatSubjectGrade,
 		getEnrollmentLockReason,
 		getGradeConcerns,
 		getSemesterGwa,
@@ -84,16 +85,11 @@
 					: data.enrollment.status
 	);
 	const canFinalize = $derived(!voided && !dropped && data.canFinalize && !finalized);
-	const incompleteCount = $derived(rows.filter((row) => row.grade === null).length);
+	const incompleteCount = $derived(rows.filter((row) => row.grade === null && !row.result).length);
 	const semesterGwa = $derived(
 		getSemesterGwa(rows.map((row) => ({ grade: row.grade, units: row.units })))
 	);
-	const gradeConcerns = $derived(
-		getGradeConcerns(
-			rows.map((row) => ({ grade: row.grade })),
-			finalized
-		)
-	);
+	const gradeConcerns = $derived(getGradeConcerns(rows, finalized));
 	const hasGradeConcerns = $derived(!!(gradeConcerns.failedCount || gradeConcerns.incompleteCount));
 	const enrollmentLockReason = $derived(
 		getEnrollmentLockReason(
@@ -751,7 +747,7 @@
 							<tr>
 								<td class="font-mono text-xs">{subject.subjectCode}</td>
 								<td class="min-w-48 font-semibold">{subject.subjectName}</td>
-								<td>{subject.teacherName}</td>
+								<td>{subject.teacherName ?? 'Unrecorded'}</td>
 								<td>
 									<span class="text-xs text-base-content/55">
 										{subject.source === 'curriculum' ? 'Curriculum' : 'Extra'}
@@ -759,7 +755,7 @@
 								</td>
 								<td>{subject.units}</td>
 								<td>
-									{formatGrade(subject.grade, finalized ? 'INC (Incomplete)' : 'No grade')}
+									{formatSubjectGrade(subject, finalized ? 'INC (Incomplete)' : 'No grade')}
 								</td>
 							</tr>
 						{/each}

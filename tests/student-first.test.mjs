@@ -8,6 +8,8 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import ts from 'typescript';
+import { loadHistoricalModule } from './historical-enrollment-modules.mjs';
+import { migrationConfigThrough } from './migration-config.mjs';
 const require = createRequire(import.meta.url);
 function load(file, deps = {}, source) {
 	const { outputText } = ts.transpileModule(source ?? readFileSync(file, 'utf8'), {
@@ -18,6 +20,7 @@ function load(file, deps = {}, source) {
 		(id) =>
 			deps[id] ??
 			(id === '#lib/student-csv.js' ? studentCsv : undefined) ??
+			loadHistoricalModule(id, load, () => ({ studentCsv, schema })) ??
 			(['#lib/server/clearance-settings.js', './clearance-settings'].includes(id)
 				? load('src/lib/server/clearance-settings.ts', { '#lib/schema.js': schema })
 				: require(id)),
@@ -187,11 +190,11 @@ test('stale deletion requests preserve completed setup and all enrollment status
 	assert.ok(f.sqlite.prepare('SELECT id FROM student WHERE user_id=?').get(fresh.userId));
 	assert.ok(f.sqlite.prepare('SELECT id FROM user WHERE id=?').get(fresh.userId));
 });
-function fixture(t) {
+function fixture(t, { migrationsFolder = 'drizzle' } = {}) {
 	const sqlite = new Database(':memory:');
 	t.after(() => sqlite.close());
 	const db = drizzle(sqlite, { schema });
-	migrate(db, { migrationsFolder: 'drizzle' });
+	migrate(db, { migrationsFolder });
 	sqlite.exec(
 		"INSERT INTO user(id,name,first_name,last_name,email,role) VALUES ('fixture-teacher','Fixture Teacher','Fixture','Teacher','fixture-teacher@example.invalid','teacher');"
 	);
@@ -273,7 +276,11 @@ function fixture(t) {
 			getRequestEvent: () => ({
 				locals: {
 					user: state.role
-						? { id: state.role === Role.TEACHER ? 'fixture-teacher' : 'caller', role: state.role }
+						? {
+								id: state.role === Role.TEACHER ? 'fixture-teacher' : 'caller',
+								role: state.role,
+								name: 'Test Registrar'
+							}
 						: null,
 					session: state.role ? {} : null
 				},
@@ -371,6 +378,481 @@ function fixture(t) {
 		})
 	};
 }
+const priorEnrollment = {
+	studentNumber: 'MA-202408-000014',
+	programCode: 'BSIS',
+	curriculumName: 'Published Curriculum',
+	schoolYearStart: 2024,
+	semester: 2,
+	yearLevel: 1,
+	section: 'A',
+	finalizedGrades: true,
+	clearanceVerified: true,
+	followUpCompleted: false,
+	reference: 'Official grade sheet 24-015',
+	subjects: [{ code: 'IS101', units: 3, grade: 1.75, teacherEmail: '' }]
+};
+
+test('historical enrollment preserves the original number and places the student from the newest term', async (t) => {
+	const f = fixture(t);
+	const created = await f.saveHistoricalEnrollment({
+		record: priorEnrollment,
+		account: { mode: 'create', student: personal }
+	});
+	assert.equal(created.studentId, priorEnrollment.studentNumber);
+	assert.equal(
+		f.sqlite
+			.prepare('SELECT last_number FROM student_sequence WHERE year=2024 AND month=8')
+			.pluck()
+			.get(),
+		14
+	);
+	const latest = f.sqlite
+		.prepare('SELECT enrollment_id FROM student WHERE user_id=?')
+		.pluck()
+		.get(created.userId);
+	const attempt = f.sqlite
+		.prepare('SELECT grade, teacher_id FROM enrollment_subject WHERE enrollment_id=?')
+		.get(latest);
+	assert.deepEqual(attempt, { grade: 1.75, teacher_id: null });
+	assert.deepEqual(
+		f.sqlite.prepare('SELECT action, actor_id, actor_name, reason FROM enrollment_audit').get(),
+		{
+			action: 'imported',
+			actor_id: 'caller',
+			actor_name: 'Test Registrar',
+			reason: priorEnrollment.reference
+		}
+	);
+	assert.equal(f.state.enrollmentEmails.length, 0);
+	await f.saveHistoricalEnrollment({
+		record: { ...priorEnrollment, semester: 1, clearanceVerified: false },
+		account: { mode: 'existing', userId: created.userId }
+	});
+	assert.equal(
+		f.sqlite
+			.prepare('SELECT enrollment_id FROM student WHERE user_id=?')
+			.pluck()
+			.get(created.userId),
+		latest
+	);
+	f.sqlite.prepare('UPDATE user SET setup_complete=1 WHERE id=?').run(created.userId);
+	f.requestEnrollment(created.userId, 'BSIS');
+	assert.deepEqual(
+		f.sqlite
+			.prepare(
+				'SELECT source_enrollment_id, school_year_start, semester, year_level FROM enrollment_request'
+			)
+			.get(),
+		{
+			source_enrollment_id: latest,
+			school_year_start: 2025,
+			semester: 1,
+			year_level: 2
+		}
+	);
+	const activeRecord = {
+		...priorEnrollment,
+		schoolYearStart: 2025,
+		semester: 1,
+		yearLevel: 2,
+		finalizedGrades: false,
+		clearanceVerified: false
+	};
+	const account = { mode: 'existing', userId: created.userId };
+	await assert.rejects(
+		f.saveHistoricalEnrollment({
+			record: {
+				...activeRecord,
+				subjects: [{ code: 'IS201', grade: null, units: 4, teacherId: 'caller' }]
+			},
+			account
+		}),
+		status(400)
+	);
+	const active = await f.saveHistoricalEnrollment({
+		record: {
+			...activeRecord,
+			subjects: [{ code: 'IS201', grade: null, units: 4, teacherId: 'fixture-teacher' }]
+		},
+		account
+	});
+	assert.equal(
+		f.sqlite
+			.prepare('SELECT teacher_id FROM enrollment_subject WHERE enrollment_id=?')
+			.pluck()
+			.get(active.enrollmentId),
+		'fixture-teacher'
+	);
+	assert.deepEqual(
+		f.sqlite.prepare('SELECT status, result_enrollment_id FROM enrollment_request').get(),
+		{
+			status: 'enrolled',
+			result_enrollment_id: f.sqlite
+				.prepare('SELECT enrollment_id FROM student WHERE user_id=?')
+				.pluck()
+				.get(created.userId)
+		}
+	);
+});
+
+test('failed historical account creation preserves the original number and permits a safe retry', async (t) => {
+	const f = fixture(t);
+	const account = { mode: 'create', student: personal };
+	await assert.rejects(
+		f.saveHistoricalEnrollment({
+			record: {
+				...priorEnrollment,
+				subjects: [{ ...priorEnrollment.subjects[0], code: 'MISSING' }]
+			},
+			account
+		}),
+		status(400)
+	);
+	assert.equal(f.sqlite.prepare('SELECT count(*) FROM student').pluck().get(), 0);
+	assert.equal(
+		f.sqlite.prepare('SELECT count(*) FROM user WHERE role=?').pluck().get('student'),
+		0
+	);
+	assert.equal(f.sqlite.prepare('SELECT count(*) FROM student_sequence').pluck().get(), 0);
+	assert.equal(f.state.emails, 0);
+	await f.saveHistoricalEnrollment({ record: priorEnrollment, account });
+	assert.equal(f.state.emails, 1);
+});
+
+test('student CSV reserves original numbers before generating numbers for the rest of the batch', async (t) => {
+	const f = fixture(t);
+	const parts = new Intl.DateTimeFormat('en-US', {
+		year: 'numeric',
+		month: '2-digit',
+		timeZone: 'Asia/Manila'
+	}).formatToParts(new Date());
+	const prefix = `MA-${parts.find(({ type }) => type === 'year').value}${parts.find(({ type }) => type === 'month').value}`;
+	const csv = [
+		'first_name,last_name,email,birth_date,sex,contact_number,address,student_number',
+		'New,Student,new@example.com,2000-01-01,female,09171234567,Bulacan,',
+		`Prior,Student,prior@example.com,2000-01-01,female,09171234567,Bulacan,${prefix}-000001`,
+		`Duplicate,Student,duplicate@example.com,2000-01-01,female,09171234567,Bulacan,${prefix}-000001`
+	].join('\n');
+	const result = await f.importStudentCsv({ csv });
+	assert.deepEqual(
+		result.results.map((row) => row.studentId),
+		[`${prefix}-000002`, `${prefix}-000001`]
+	);
+	assert.equal(result.issues[0].field, 'studentNumber');
+	const exact = await f.searchHistoricalStudents(`${prefix}-000001`);
+	assert.equal(exact.match.email, 'prior@example.com');
+	assert.deepEqual(exact.suggestions, []);
+	const partial = await f.searchHistoricalStudents(prefix.toLowerCase());
+	assert.equal(partial.match, null);
+	assert.deepEqual(
+		partial.suggestions.map(({ studentNumber }) => studentNumber),
+		[`${prefix}-000001`, `${prefix}-000002`]
+	);
+	assert.deepEqual(await f.searchHistoricalStudents('new-legacy-number'), {
+		match: null,
+		suggestions: []
+	});
+	assert.deepEqual(await f.searchHistoricalStudents('%'), { match: null, suggestions: [] });
+});
+
+test('enrollment CSV previews all terms, rejects stale and invalid input, and writes atomically', async (t) => {
+	const f = fixture(t);
+	const student = await f.createStudent(personal);
+	const { HISTORICAL_CSV_COLUMNS } = loadHistoricalModule(
+		'#lib/historical-enrollment.js',
+		load,
+		() => ({ studentCsv, schema })
+	);
+	const header = HISTORICAL_CSV_COLUMNS.slice(0, HISTORICAL_CSV_COLUMNS.indexOf('result')).join(
+		','
+	);
+	const prefix = `${student.studentId},BSIS,Published Curriculum`;
+	const active = `${prefix},2025,1,2,A,no,no,no,Class list,IS201,4,,`;
+	const earlier = `${prefix},2024,2,1,A,yes,yes,no,Grade sheet,IS101,3,1.75,fixture-teacher@example.invalid`;
+	const csv = [header, active, earlier].join('\n');
+	const preview = await f.previewHistoricalEnrollmentCsv({ csv });
+	const matches = preview.rows.map((row) => row.match);
+	assert.deepEqual(preview.issues, []);
+	assert.deepEqual(
+		matches.map((match) => match.becomesCurrent),
+		[true, false]
+	);
+	assert.equal(f.sqlite.prepare('SELECT count(*) FROM enrollment').pluck().get(), 0);
+	for (const invalid of [
+		[header, active, earlier.replace('1.75', '')].join('\n'),
+		[header, active, earlier.replace('IS101', 'UNKNOWN')].join('\n'),
+		[header, active, earlier.replace(student.studentId, 'UNMATCHED')].join('\n'),
+		[header, active, earlier, earlier].join('\n')
+	]) {
+		const result = await f.importHistoricalEnrollmentCsv({ csv: invalid, matches });
+		assert.equal(result.imported, 0);
+		assert.ok(result.issues.length);
+	}
+	const stale = await f.importHistoricalEnrollmentCsv({
+		csv,
+		matches: matches.map((match) => ({ ...match, userId: 'different-account' }))
+	});
+	assert.equal(stale.imported, 0);
+	assert.match(stale.issues[0].message, /changed since preview/);
+	f.sqlite.exec(
+		"CREATE TRIGGER force_import_failure BEFORE INSERT ON enrollment WHEN new.school_year_start=2025 BEGIN SELECT RAISE(ABORT, 'test failure'); END"
+	);
+	await assert.rejects(f.importHistoricalEnrollmentCsv({ csv, matches }));
+	assert.equal(f.sqlite.prepare('SELECT count(*) FROM enrollment').pluck().get(), 0);
+	assert.equal(f.sqlite.prepare('SELECT count(*) FROM enrollment_audit').pluck().get(), 0);
+	f.sqlite.exec('DROP TRIGGER force_import_failure');
+	assert.deepEqual(await f.importHistoricalEnrollmentCsv({ csv, matches }), {
+		imported: 2,
+		createdStudents: 0,
+		issues: []
+	});
+	assert.equal((await f.importHistoricalEnrollmentCsv({ csv, matches })).imported, 0);
+	assert.equal(
+		f.sqlite
+			.prepare("SELECT teacher_id FROM enrollment_subject WHERE subject_code='IS101'")
+			.pluck()
+			.get(),
+		'fixture-teacher'
+	);
+	assert.equal(
+		f.sqlite
+			.prepare(
+				'SELECT school_year_start FROM enrollment JOIN student ON student.enrollment_id = enrollment.id'
+			)
+			.pluck()
+			.get(),
+		2025
+	);
+});
+
+test('historical CSV creates each new account once and preserves graded, extra, and withdrawn subjects', async (t) => {
+	const f = fixture(t);
+	f.sqlite.exec(
+		"INSERT INTO subject(id,code,name) VALUES ('extra','EX100','Extra Subject'), ('dropped','DR100','Dropped Subject')"
+	);
+	const { HISTORICAL_CSV_COLUMNS, HISTORICAL_CSV_TEMPLATE, readHistoricalCsv } =
+		loadHistoricalModule('#lib/historical-enrollment.js', load, () => ({ studentCsv, schema }));
+	assert.deepEqual(readHistoricalCsv(HISTORICAL_CSV_TEMPLATE).issues, []);
+	const number = 'MA-202408-000099';
+	const course = [number, 'BSIS', 'Published Curriculum', 2024];
+	const term = (semester) => [
+		...course,
+		semester,
+		1,
+		'A',
+		'yes',
+		'yes',
+		'no',
+		'Official transcript'
+	];
+	const fields = [
+		'Ana',
+		'',
+		'Santos',
+		'legacy@example.com',
+		'2000-01-01',
+		'female',
+		'09171234567',
+		'Bulacan'
+	];
+	const rows = [
+		[...term(1), 'IS101', 3, 1.75, '', '', ...fields],
+		[...term(1), 'EX100', 2, 'INC', '', '', ...fields.map(() => '')],
+		[...term(2), 'IS101', 3, '', '', 'withdrawn', ...fields.map(() => '')],
+		[...term(2), 'DR100', 2, '', '', 'dropped', ...fields.map(() => '')]
+	];
+	const encode = (records) =>
+		[HISTORICAL_CSV_COLUMNS, ...records].map((row) => row.join(',')).join('\n');
+	const csv = encode(rows);
+	const preview = await f.previewHistoricalEnrollmentCsv({ csv });
+	assert.deepEqual(preview.issues, []);
+	assert.deepEqual(
+		preview.rows.map(({ match }) => match.userId),
+		[null, null]
+	);
+	assert.equal(f.sqlite.prepare('SELECT count(*) FROM student').pluck().get(), 0);
+	const conflicts = await f.previewHistoricalEnrollmentCsv({
+		csv: encode([
+			...rows,
+			[
+				...term(2),
+				'EX100',
+				3,
+				1,
+				'',
+				'',
+				...fields.slice(0, 3),
+				'other@example.com',
+				...fields.slice(4)
+			]
+		])
+	});
+	assert.ok(conflicts.issues.some(({ message }) => message.includes('Conflicting email')));
+	const withGrade = [...rows[2]];
+	withGrade[13] = 2;
+	assert.ok(
+		(await f.previewHistoricalEnrollmentCsv({ csv: encode([rows[0], withGrade]) })).issues.length
+	);
+	const existing = await f.createStudent({ ...personal, email: fields[3] });
+	assert.ok(
+		(await f.previewHistoricalEnrollmentCsv({ csv })).issues.some(({ message }) =>
+			message.includes('email is already assigned')
+		)
+	);
+	await f.deleteStudent({ userId: existing.userId });
+	const matches = preview.rows.map(({ match }) => match);
+	f.sqlite.exec(
+		"CREATE TRIGGER reject_history BEFORE INSERT ON enrollment WHEN new.semester=2 BEGIN SELECT RAISE(ABORT, 'test failure'); END"
+	);
+	await assert.rejects(f.importHistoricalEnrollmentCsv({ csv, matches }));
+	assert.equal(
+		f.sqlite.prepare('SELECT count(*) FROM user WHERE email=?').pluck().get(fields[3]),
+		0
+	);
+	assert.equal(f.sqlite.prepare('SELECT count(*) FROM student WHERE id=?').pluck().get(number), 0);
+	assert.equal(f.sqlite.prepare('SELECT count(*) FROM enrollment').pluck().get(), 0);
+	f.sqlite.exec('DROP TRIGGER reject_history');
+	assert.deepEqual(await f.importHistoricalEnrollmentCsv({ csv, matches }), {
+		imported: 2,
+		createdStudents: 1,
+		issues: []
+	});
+	assert.deepEqual(
+		f.sqlite.prepare('SELECT name, setup_complete FROM user WHERE email=?').get(fields[3]),
+		{ name: 'Ana Santos', setup_complete: 0 }
+	);
+	assert.equal(
+		f.sqlite
+			.prepare('SELECT last_number FROM student_sequence WHERE year=2024 AND month=8')
+			.pluck()
+			.get(),
+		99
+	);
+	assert.deepEqual(
+		f.sqlite
+			.prepare(
+				'SELECT subject_code, grade, result, source FROM enrollment_subject ORDER BY subject_code, result'
+			)
+			.all(),
+		[
+			{ subject_code: 'DR100', grade: null, result: 'dropped', source: 'extra' },
+			{ subject_code: 'EX100', grade: null, result: null, source: 'extra' },
+			{ subject_code: 'IS101', grade: 1.75, result: null, source: 'curriculum' },
+			{ subject_code: 'IS101', grade: null, result: 'withdrawn', source: 'extra' }
+		]
+	);
+	assert.deepEqual(
+		f.getOutstandingSubjects(number).map(({ code }) => code),
+		['EX100']
+	);
+	assert.equal((await f.importHistoricalEnrollmentCsv({ csv, matches })).imported, 0);
+});
+
+test('historical CSV previews ready students separately from students with broken rows', async (t) => {
+	const f = fixture(t);
+	const { HISTORICAL_CSV_TEMPLATE, readHistoricalCsvDrafts, writeHistoricalCsv } =
+		loadHistoricalModule('#lib/historical-enrollment.js', load, () => ({ studentCsv, schema }));
+	const template = readHistoricalCsvDrafts(HISTORICAL_CSV_TEMPLATE).drafts[0].values;
+	const first = { ...template, curriculum_name: 'Published Curriculum' };
+	const broken = { ...first, subject_code: 'IS201', grade: 'bad grade' };
+	const second = { ...first, student_number: 'LEG-2', email: 'second@example.com' };
+	const csv = writeHistoricalCsv([first, broken, second]);
+	assert.equal(readHistoricalCsvDrafts(csv).drafts[1].values.grade, 'bad grade');
+	const preview = await f.previewHistoricalEnrollmentCsv({ csv });
+	assert.deepEqual(
+		preview.issues.map(({ row, field }) => ({ row, field })),
+		[{ row: 3, field: 'grade' }]
+	);
+	assert.deepEqual(
+		preview.rows.map(({ record }) => record.studentNumber),
+		['LEG-2']
+	);
+	const { match } = preview.rows[0];
+	assert.equal(match.row, 4);
+	assert.deepEqual(
+		await f.importHistoricalEnrollmentCsv({
+			csv: writeHistoricalCsv([second]),
+			matches: [{ ...match, row: 2 }]
+		}),
+		{ imported: 1, createdStudents: 1, issues: [] }
+	);
+	const repairedCsv = writeHistoricalCsv([first, { ...broken, grade: '2' }]);
+	const repaired = await f.previewHistoricalEnrollmentCsv({ csv: repairedCsv });
+	assert.deepEqual(repaired.issues, []);
+	assert.equal(
+		(
+			await f.importHistoricalEnrollmentCsv({
+				csv: repairedCsv,
+				matches: repaired.rows.map(({ match }) => match)
+			})
+		).imported,
+		1
+	);
+	assert.equal(f.sqlite.prepare('SELECT count(*) FROM enrollment_subject').pluck().get(), 3);
+});
+
+test('transfer credits require staff approval and satisfy only later prerequisites', async (t) => {
+	const f = fixture(t);
+	const student = await f.createStudent(personal);
+	f.sqlite.exec(
+		"INSERT INTO curriculum_prerequisite(curriculum_id,subject_id,prerequisite_id) VALUES ('c','s2','s1')"
+	);
+	const input = {
+		userId: student.userId,
+		studentNumber: student.studentId,
+		subjectCode: 'IS101',
+		schoolYearStart: 2025,
+		semester: 2,
+		source: 'Former College',
+		reference: 'Transcript 2025-019'
+	};
+	f.state.role = Role.STUDENT;
+	await assert.rejects(f.approveTransferCredit(input), status(403));
+	await assert.rejects(f.searchHistoricalStudents(student.studentId), status(403));
+	await assert.rejects(f.previewHistoricalEnrollmentCsv({ csv: '' }), status(403));
+	await assert.rejects(f.importHistoricalEnrollmentCsv({ csv: '', matches: [] }), status(403));
+	await assert.rejects(
+		f.saveHistoricalEnrollment({
+			record: priorEnrollment,
+			account: { mode: 'create', student: personal }
+		}),
+		status(403)
+	);
+	f.state.role = Role.ADMIN;
+	await f.approveTransferCredit(input);
+	await assert.rejects(f.approveTransferCredit(input), status(409));
+	await assert.rejects(f.deleteStudent({ userId: student.userId }), status(409));
+	assert.equal(f.sqlite.prepare('SELECT count(*) FROM enrollment_subject').pluck().get(), 0);
+	const target = f.input(student, {
+		yearLevel: 2,
+		semester: 2,
+		subjects: [{ id: 's2', units: 4 }]
+	});
+	await assert.rejects(f.enrollStudent({ ...target, schoolYearStart: 2025 }), status(409));
+	const confirmed = await f.enrollStudent(target);
+	assert.ok(confirmed.enrollmentId);
+});
+
+test('historical migration preserves populated subject attempts and teacher references', (t) => {
+	const f = fixture(t, migrationConfigThrough(t, 47));
+	f.sqlite.exec(`
+		INSERT INTO user(id,name,first_name,last_name,email,role) VALUES ('prior','Prior Student','Prior','Student','prior@example.com','student');
+		INSERT INTO student(id,user_id,birth_date,sex) VALUES ('prior-number','prior','2000-01-01','female');
+		INSERT INTO enrollment(id,student_id,curriculum_id,section,school_year_start,semester,year_level) VALUES ('prior-term','prior-number','c','B',2024,1,1);
+		INSERT INTO enrollment_subject(id,enrollment_id,subject_id,teacher_id,source,curriculum_subject_id,grade,subject_code,subject_name,units)
+			VALUES ('prior-attempt','prior-term','s1','fixture-teacher','curriculum','cs1',1.75,'IS101','Introduction',3);
+	`);
+	const before = f.sqlite.prepare('SELECT * FROM enrollment_subject').get();
+	migrate(f.db, { migrationsFolder: 'drizzle' });
+	assert.deepEqual(f.sqlite.prepare('SELECT * FROM enrollment_subject').get(), {
+		...before,
+		result: null
+	});
+	assert.deepEqual(f.sqlite.pragma('foreign_key_check'), []);
+	assert.equal(f.sqlite.pragma('foreign_keys', { simple: true }), 1);
+});
+
 test('a first enrollment request preselects the program and completes through staff enrollment', async (t) => {
 	const f = fixture(t);
 	const created = await f.createStudent(personal);

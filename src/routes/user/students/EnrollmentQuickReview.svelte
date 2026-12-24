@@ -28,7 +28,8 @@
 			? getMissingPrerequisites(
 					plan.prerequisites.requirements,
 					plan.prerequisites.attempts,
-					request
+					request,
+					plan.prerequisites.credits
 				).some(({ subjectId }) => subjects.some(({ id }) => id === subjectId))
 			: false
 	);

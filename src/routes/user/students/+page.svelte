@@ -118,6 +118,9 @@
 			filterOptions={data.filterOptions}
 			filters={data.filters}
 		>
+			<a class="btn btn-outline btn-sm" href={resolve('/user/students/history')}>
+				Enrollment history
+			</a>
 			<a class="btn gap-2 btn-outline btn-sm" href={resolve('/user/students/import')}>
 				<Upload class="size-4" aria-hidden="true" />Import students
 			</a>

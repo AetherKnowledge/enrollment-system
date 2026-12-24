@@ -105,6 +105,9 @@
 		...addedSubjects.filter((record) => !subjects.some((item) => item.id === record.id))
 	]);
 	const selectedProgram = $derived(programOptions.find((record) => record.code === programCode));
+	const teacherOptions = $derived(
+		teachers.map(({ id, name, email }) => ({ value: id, label: `${name} (${email})` }))
+	);
 	function optionLabel(record: ProgramOption | SubjectOption) {
 		return `${record.code} — ${record.name}${record.isActive ? '' : ' (Inactive)'}`;
 	}
@@ -506,19 +509,18 @@
 													/>
 												{/if}
 											</td>
-											<td>
-												<select
-													aria-label={`Default teacher for subject ${index + 1}`}
-													class="select w-48 bg-base-200 select-sm"
+											<td class="min-w-48">
+												<SearchableSelect
+													id={`curriculum-teacher-${entry.key}`}
+													label={`Default teacher for subject ${index + 1}`}
 													bind:value={entry.teacherId}
+													options={teacherOptions}
+													placeholder="Select a teacher"
+													searchLabel="Search teachers"
+													small
 													required
 													disabled={busy || catalogBusy || saved}
-												>
-													<option value="" disabled>Select a teacher</option>
-													{#each teachers as teacher (teacher.id)}
-														<option value={teacher.id}>{teacher.name} ({teacher.email})</option>
-													{/each}
-												</select>
+												/>
 											</td>
 											<td>
 												<select

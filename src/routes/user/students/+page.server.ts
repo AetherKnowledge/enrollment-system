@@ -131,7 +131,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			studentData: {
 				with: {
 					currentEnrollment: { with: { curriculum: { columns: { programCode: true } } } },
-					enrollments: { columns: { id: true }, limit: 1 }
+					enrollments: { columns: { id: true }, limit: 1 },
+					transferCredits: { columns: { id: true }, limit: 1 }
 				}
 			}
 		}
@@ -143,7 +144,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			canDelete: canDeleteStudentAccount({
 				setupComplete: student.setupComplete,
 				currentEnrollmentId: student.studentData?.currentEnrollmentId,
-				hasEnrollment: !!student.studentData?.enrollments.length
+				hasEnrollment: !!(
+					student.studentData?.enrollments.length || student.studentData?.transferCredits.length
+				)
 			})
 		})),
 		filterOptions: {

@@ -203,7 +203,7 @@ function definition() {
 	};
 }
 
-test('student download replaces the saved number area and requires the current finalized enrollment', async (t) => {
+test('student download fills the number and current term and requires a finalized enrollment', async (t) => {
 	const f = fixture(t);
 	f.sqlite.exec(`
 		UPDATE user SET setup_complete=1 WHERE id='student';
@@ -219,6 +219,7 @@ test('student download replaces the saved number area and requires the current f
 			<rect width="600" height="400" fill="white"/>
 			<rect x="20" y="280" width="90" height="30" fill="black"/>
 			<rect x="350" y="280" width="70" height="30" fill="black"/>
+			<rect x="105" y="125" width="375" height="30" fill="black"/>
 		</svg>`)
 	)
 		.jpeg()
@@ -232,6 +233,13 @@ test('student download replaces the saved number area and requires the current f
 		revision: original.revision,
 		definition: {
 			...definition(),
+			areas: definition().areas.map((area) => {
+				if (area.kind === 'semester')
+					return { ...area, box: { x: 0.15, y: 0.3, width: 0.7, height: 0.1 } };
+				if (area.kind === 'academicYear')
+					return { ...area, box: { x: 0.6, y: 0.3, width: 0.25, height: 0.1 } };
+				return area;
+			}),
 			personalFields: [
 				{
 					id: crypto.randomUUID(),
@@ -265,6 +273,24 @@ test('student download replaces the saved number area and requires the current f
 		'Print the student number in the cleared field.'
 	);
 	assert.deepEqual(f.objects.get(original.objectKey), template);
+	const readDownload = async () =>
+		sharp(Buffer.from(await (await download()).arrayBuffer()))
+			.greyscale()
+			.raw()
+			.toBuffer();
+	const region = (pixels, x, size) =>
+		Buffer.concat(
+			Array.from({ length: 28 }, (_, row) =>
+				pixels.subarray((125 + row) * 600 + x, (125 + row) * 600 + x + size)
+			)
+		);
+	f.sqlite.exec("UPDATE enrollment SET semester=1 WHERE id='e'");
+	const otherSemester = await readDownload();
+	assert.notDeepEqual(region(data, 97, 248), region(otherSemester, 97, 248));
+	assert.deepEqual(region(data, 370, 130), region(otherSemester, 370, 130));
+	f.sqlite.exec("UPDATE enrollment SET school_year_start=2026 WHERE id='e'");
+	const otherYear = await readDownload();
+	assert.notDeepEqual(region(otherSemester, 370, 130), region(otherYear, 370, 130));
 	f.sqlite.exec("UPDATE enrollment SET finalized_grades=0 WHERE id='e'");
 	await assert.rejects(download(), hasStatus(409));
 });

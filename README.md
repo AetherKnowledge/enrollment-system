@@ -29,6 +29,12 @@ npm run dev
 npm run dev -- --open
 ```
 
+## Guides and sample files
+
+- [Complete operations and defense guide (Word)](docs/Enrollment-System-Complete-Guide.docx)
+- [System flows and staff procedures](docs/system-flows.md)
+- [Enrollment, clearance, and import examples](docs/examples/README.md)
+
 ## Docker
 
 The GitHub Actions workflow builds the Docker image for pull requests to `master` and publishes it to Docker Hub on pushes to `master` or manual runs. Add the repository secrets `DOCKER_USERNAME` and `DOCKER_PASSWORD` (a Docker Hub access token) before publishing. The workflow publishes `aetherknowledge/safehub:latest` and a commit-specific tag.

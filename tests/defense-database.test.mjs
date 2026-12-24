@@ -17,7 +17,8 @@ test('defense database uses only synthetic records, keeps schema and relationshi
 	});
 	const db = new Database(file, { readonly: true });
 	try {
-		assert.equal(db.prepare('SELECT count(*) AS n FROM user').get().n, 3);
+		assert.equal(db.prepare('SELECT count(*) AS n FROM user').get().n, 4);
+		assert.equal(db.prepare('SELECT teacher_id FROM enrollment_subject').pluck().get(), 'demo-teacher');
 		assert.equal(db.prepare('SELECT count(*) AS n FROM enrollment').get().n, 1);
 		assert.equal(db.prepare('SELECT count(*) AS n FROM enrollment_subject').get().n, 1);
 		assert.deepEqual(db.pragma('foreign_key_check'), []);
